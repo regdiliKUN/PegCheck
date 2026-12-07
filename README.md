@@ -1,0 +1,62 @@
+# PegCheck 手办桩位公差检测
+
+给分件打印的手办做装配前检查的 Windows 桌面软件：把 ZBrush 导出的零件（保持组装好的位置）拖进来，
+自动找出零件之间的桩位（凸桩 / 孔），测量单边配合间隙，标出干涉、过紧、过松、偏心，
+并检查**倒扣**——装好位置间隙正常、但直线方向根本装不进去的结构。
+
+A Windows desktop tool that checks split 3D-printed figure parts before assembly: drop in the parts exported from ZBrush
+(in their assembled positions), and it finds the pegs and holes between them, measures the clearance, flags interference,
+tight/loose fits and offsets, and detects **undercuts** — parts whose clearance looks fine but that cannot be assembled
+in any straight direction.
+
+![screenshot](docs/screenshot.png)
+
+## 功能
+
+- **桩位间隙**：自动识别圆桩 / 方桩 / 大套合，测单边间隙（最小 / 平均 / 最大）、偏心、桩头到孔底的端部间隙
+- **干涉检查**：成片穿插才报，零星网格误差不误报；网格不封闭时标“疑似”
+- **倒扣检查**：对每组零件搜索能直线拔出的方向，找不到就报“倒扣”，给出挡住量（大约要削多少）和建议插入方向；
+  3D 里用紫色标出卡住的面，点这一条时镜头自动转到能看见它的一侧
+- **零件体检**：壁厚、破洞、碎块、内部空腔、环（穿通的洞），树脂用量估算；可对比改动前的原件
+- **装配路径回放**：指定移动件和方向，逐步检测沿路径会撞到哪个零件、在哪一步
+- **3D 预览**：按间隙着色，对面零件半透明叠加；离屏渲染，装了虚拟显示器驱动的电脑也不会黑屏
+- **导出**：HTML 报告、CSV 表格、间隙色图（OBJ 带 #MRGB，可导回 ZBrush 当 Polypaint 看）
+
+详细操作见 [使用说明.md](使用说明.md)。
+
+## 下载
+
+到 [Releases](https://github.com/regdiliKUN/PegCheck/releases) 下载 `PegCheck.exe`，双击运行，不用装 Python。
+
+试用：把 `samples/倒扣示例` 里的两个 STL 拖进软件，点“开始检测”，再点结果里的“倒扣”。
+
+## 从源码运行
+
+需要 Python 3.12+：
+
+```
+pip install numpy scipy trimesh rtree matplotlib PySide6 pyqtgraph PyOpenGL manifold3d pillow
+python pegcheck_gui.py
+```
+
+回归测试：
+
+```
+python test_pegcheck.py --quick
+```
+
+打包（单文件 exe）：
+
+```
+python -m PyInstaller PegCheck.spec
+```
+
+## 局限
+
+- 倒扣只按**直线平移**、**两两零件**判断：需要转着装、软胶能掰进去的结构也会报出来；
+  三件以上互相挡住的装配顺序问题请用“装配路径回放”。
+- 模型最好是封闭网格（DynaMesh / 3D Print Hub 导出），否则内外判断可能不准。
+
+## 许可
+
+MIT

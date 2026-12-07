@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+版本备份/
+*.bak
+pegcheck_png_old.ico
+samples/replay/

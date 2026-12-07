@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<title>桩位公差检测报告</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font-family:"Microsoft YaHei",system-ui,sans-serif;margin:24px;color:#222;background:#fafafa}
+h1{font-size:22px} h2{font-size:17px;margin-top:28px}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th,td{border:1px solid #ddd;padding:6px 8px;text-align:center} th{background:#f0f0f3}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;font-size:12px}
+.sum{display:flex;gap:16px;flex-wrap:wrap} .card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 16px}
+.card b{font-size:22px;display:block} .muted{color:#777;font-size:12px}
+</style></head><body>
+<h1>手办桩位公差检测报告</h1>
+<p class="muted">2026-11-22 00:02 · 目标单边间隙 0.10–0.20 mm ·
+搜索半径 1.00 mm · 1 模型单位 = 1 mm</p>
+<div class="sum">
+<div class="card"><b>1</b>零件配合对</div>
+<div class="card"><b>3</b>桩位</div>
+<div class="card"><b style="color:#e5484d">1</b>不合格</div>
+<div class="card"><b style="color:#f5a524">2</b>需注意</div></div>
+<h2>零件</h2><table><tr><th>名称</th><th>顶点数</th><th>尺寸 mm</th><th>封闭</th></tr>
+<tr><td>身体</td><td>402</td><td>30.0 × 30.0 × 14.0</td><td>是</td></tr>
+<tr><td>头部</td><td>402</td><td>30.0 × 30.0 × 10.0</td><td>是</td></tr>
+</table>
+<h2>身体  &lt;-&gt;  头部</h2><p class='muted'>分析侧 A = 身体，插入方向 ≈ (0.00, -0.00, 1.00)</p>
+<table><tr><th>区域</th><th>凸/凹(A侧)</th><th>直径mm</th><th>最小间隙</th><th>平均间隙</th><th>最大间隙</th><th>偏心</th><th>端部间隙</th><th>结论</th><th>位置(原单位)</th></tr>
+<tr><td>桩位1</td><td>凸桩</td><td>4.00</td><td>0.150</td><td>0.150</td><td>0.150</td><td>0.000</td><td>0.600</td><td><span class='tag' style='background:#30a46c'>合适</span></td><td>-8.00, 0.00, 12.00</td></tr>
+<tr><td>桩位2</td><td>凸桩</td><td>4.00</td><td>-0.050</td><td>0.049</td><td>0.150</td><td>0.100</td><td>0.600</td><td><span class='tag' style='background:#e5484d'>干涉 0.050mm，偏心 0.100mm</span></td><td>8.00, -0.00, 12.00</td></tr>
+<tr><td>桩位3</td><td>凸桩</td><td>3.35</td><td>0.300</td><td>0.300</td><td>0.300</td><td>0.000</td><td>0.600</td><td><span class='tag' style='background:#f5a524'>过松</span></td><td>-0.00, 8.00, 12.00</td></tr>
+<tr><td>贴合面1</td><td></td><td>-</td><td>0.000</td><td>0.002</td><td>0.005</td><td>-</td><td>-</td><td><span class='tag' style='background:#8b8d98'>贴合（无缝）</span></td><td>0.00, -0.05, 10.00</td></tr>
+<tr><td>贴合面2</td><td></td><td>-</td><td>0.150</td><td>0.150</td><td>0.150</td><td>-</td><td>-</td><td><span class='tag' style='background:#8b8d98'>缝隙约 0.150mm</span></td><td>-8.00, 0.00, 14.00</td></tr>
+<tr><td>贴合面3</td><td></td><td>-</td><td>-0.050</td><td>0.048</td><td>0.149</td><td>-</td><td>-</td><td><span class='tag' style='background:#f5a524'>轻微穿插 0.050mm</span></td><td>8.00, -0.00, 14.00</td></tr>
+</table>
+<p class='muted'>间隙均为单边值（直径方向间隙 ≈ 2 × 单边）。负数 = 穿插干涉。偏心 = 桩与孔中心错开的距离。端部间隙 = 桩头到孔底。</p></body></html>
