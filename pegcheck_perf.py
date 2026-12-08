@@ -6,11 +6,15 @@
 - 数学库（OpenBLAS / OpenMP / MKL）线程封顶，子进程继承；
 - 档位决定总线程预算：并行任务数、KD 树查询线程都在预算里分；
 - 省电 / 均衡档把进程设成“低于正常”优先级：再忙也让桌面和其他程序先跑，不会卡死。
+- GPU 加速（自动 / 关）：射线求交放到显卡上（OpenGL compute，单独子进程，驱动出错自动回落 CPU），
+  显卡也按档位分批让出时间（见 pegcheck_gpu）。
 """
 import os
 
 MODES = {"省电": 0.25, "均衡": 0.5, "全速": 1.0}
 DEFAULT = "均衡"
+GPU_MODES = ("自动", "关")
+GPU_DEFAULT = "自动"
 _state = {"mode": DEFAULT}
 
 
@@ -77,3 +81,14 @@ def set_priority(low=True):
         k.SetPriorityClass(k.GetCurrentProcess(), BELOW_NORMAL if low else NORMAL)
     except Exception:
         pass
+
+
+def set_gpu(mode):
+    """GPU 加速：自动（有能用的显卡就用，出错自动改用 CPU）/ 关。"""
+    import pegcheck_gpu
+    return pegcheck_gpu.set_mode(mode if mode in GPU_MODES else GPU_DEFAULT)
+
+
+def gpu_status():
+    import pegcheck_gpu
+    return pegcheck_gpu.status()

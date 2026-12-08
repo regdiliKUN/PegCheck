@@ -229,6 +229,72 @@ def test_fix():
           f"带头的桩：不给合格方案，诊断为倒扣卡在桩上（{[p.status for p in fix.plans if p.checked]}）")
 
 
+def test_gpu():
+    """GPU 射线（OpenGL compute）和 CPU 对拍；模拟驱动崩溃 / 卡死时自动回落 CPU、主程序不受影响。"""
+    print("[8] GPU 加速")
+    import pegcheck_gpu as g
+    import pegcheck_undercut as uc
+    m = trimesh.creation.icosphere(subdivisions=5, radius=6.0)
+    m.vertices += np.random.default_rng(2).normal(size=m.vertices.shape) * 0.02
+    m.apply_translation([130.0, -20.0, 60.0])
+    tri, fn = m.triangles, m.face_normals
+    rng = np.random.default_rng(5)
+    pts = m.centroid + rng.normal(size=(4000, 3)) * 5
+    d = np.array([0.2, -0.4, 0.9]); d /= np.linalg.norm(d)
+
+    def cpu(*a, **k):
+        g.set_mode("关")
+        try:
+            return uc._ray_t(*a, **k)
+        finally:
+            g.set_mode("自动")
+    g.reset()
+    g.set_mode("自动")
+    ref = cpu(pts, d, tri, fn)
+    got = g.ray_t(pts, d, tri, fn)
+    if got is None:
+        print(f"  跳过对拍（{g.status()}）")
+        check(np.array_equal(uc._ray_t(pts, d, tri, fn), ref), "GPU 不可用时 _ray_t 自动用 CPU 算")
+    else:
+        fin = np.isfinite(ref) & np.isfinite(got)
+        err = float(np.abs(ref[fin] - got[fin]).max(initial=0))
+        check((np.isfinite(ref) != np.isfinite(got)).sum() == 0 and err < 0.005,
+              f"GPU 射线和 CPU 一致（最大误差 {err:.1e}mm，{g.status()}）")
+        ref2 = cpu(pts, d, tri, fn, exits=True, after=np.where(np.isfinite(ref), ref, 0.0))
+        got2 = g.ray_t(pts, d, tri, fn, exits=True, after=np.where(np.isfinite(ref), ref, 0.0))
+        fin = np.isfinite(ref2) & np.isfinite(got2)
+        check((np.isfinite(ref2) != np.isfinite(got2)).sum() == 0
+              and float(np.abs(ref2[fin] - got2[fin]).max(initial=0)) < 0.005, "GPU 出面射线（exits/after）和 CPU 一致")
+        # 整条流程：样例零件 GPU 自动 vs 关，所有区域数值一致
+        fs = [os.path.join(HERE, "samples", f) for f in ("身体.stl", "头部.stl")]
+        out = {}
+        for mode in ("自动", "关"):
+            s = c.Settings(gpu_mode=mode)
+            res = c.check_all(c.load_parts(fs, s, log=lambda m: None), s, log=lambda m: None)
+            out[mode] = [(pr.title, r.kind, r.index, r.level, r.gap_min, r.gap_mean, r.end_gap, r.feats.get("depth"))
+                         for pr in res for r in pr.regions]
+        same = len(out["自动"]) == len(out["关"]) and all(
+            x[:4] == y[:4] and all((p is None and q is None) or (p is not None and q is not None and abs(p - q) < 0.005)
+                                   for p, q in zip(x[4:], y[4:])) for x, y in zip(out["自动"], out["关"]))
+        check(same, "样例零件：GPU 自动 / 关 结论和数值一致")
+    for how in ("crash", "hang"):
+        g.reset()
+        g.set_mode("自动")
+        old = g.TIMEOUT
+        os.environ["PEGCHECK_GPU_CRASHTEST"] = how
+        g.TIMEOUT = 8.0
+        try:
+            r = g.ray_t(pts, d, tri, fn)
+            after = uc._ray_t(pts, d, tri, fn)
+        finally:
+            os.environ.pop("PEGCHECK_GPU_CRASHTEST", None)
+            g.TIMEOUT = old
+        why = g.status()
+        check(r is None and np.array_equal(after, ref) and not g.enabled() and g.mode() == "自动" and "未使用" in why,
+              f"模拟显卡{'崩溃' if how == 'crash' else '卡死'}：主程序没事，改用 CPU（{why}）")
+    g.reset()
+
+
 def test_lan_review():
     exp = r"D:\pegcheck_test\export"
     if not os.path.isdir(exp):
@@ -268,6 +334,7 @@ if __name__ == "__main__":
     test_undercut()
     test_pegwall()
     test_fix()
+    test_gpu()
     if "--quick" not in sys.argv:
         test_lan_review()
     print("\n全部通过" if not FAILS else f"\n{len(FAILS)} 项失败")

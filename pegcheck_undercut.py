@@ -8,6 +8,7 @@
 """
 import numpy as np
 from scipy.spatial import cKDTree
+import pegcheck_gpu as gpu
 
 SCREEN_POINTS = 2500      # 粗筛时每一侧抽多少个点
 CHECK_POINTS = 30000      # 复核时每一侧最多用多少个点
@@ -45,7 +46,11 @@ def _basis(d):
 
 def _ray_t(pts, d, tri, fn, exits=False, after=None, chunk=2_000_000):
     """每个点沿 d 前进碰到的第一个迎面（exits=True 时为背面）三角形的距离，碰不到为 inf。
-    after：只算距离大于它的交点。在垂直于 d 的平面上用网格查找。"""
+    after：只算距离大于它的交点。在垂直于 d 的平面上用网格查找。
+    GPU 加速打开且可用时在显卡上算（同一个 tri 数组只建一次 BVH），否则走下面的 CPU 版。"""
+    g = gpu.ray_t(pts, d, tri, fn, exits=exits, after=after)
+    if g is not None:
+        return g
     hit = np.full(len(pts), np.inf)
     front = (fn @ d > 0.02) if exits else (fn @ d < -0.02)   # 迎面：从外面进入对方实体
     if not front.any() or not len(pts):
