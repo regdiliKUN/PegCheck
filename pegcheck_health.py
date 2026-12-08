@@ -14,6 +14,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+import pegcheck_perf as perf
+perf.early_env()
+
 import numpy as np
 import trimesh
 from scipy.sparse import coo_matrix
@@ -78,7 +81,7 @@ def thickness_at(V, N, P, PN, rmax, h, tree=None, chunk=20000):
     out = np.full(len(P), np.inf)
     for i in range(0, len(P), chunk):
         p, pn = P[i:i + chunk], PN[i:i + chunk]
-        dd, ii = tree.query(p, k=k, distance_upper_bound=rmax, workers=-1)
+        dd, ii = tree.query(p, k=k, distance_upper_bound=rmax, workers=perf.kd_workers())
         valid = ii < len(V)
         ii = np.where(valid, ii, 0)
         d = V[ii] - p[:, None, :]
@@ -259,7 +262,7 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
     t_s = thickness_at(V, N, V[samp], N[samp], rmax, h, tree=tree)
     thick = np.full(n, np.inf)
     if len(samp) < n:
-        _, nn = cKDTree(V[samp]).query(V, workers=-1)
+        _, nn = cKDTree(V[samp]).query(V, workers=perf.kd_workers())
         thick = t_s[nn]
     else:
         thick = t_s
@@ -272,7 +275,7 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
         otree = cKDTree(np.asarray(mo.vertices))
         No = np.asarray(mo.vertex_normals)
         ho = float(np.median(mo.edges_unique_length)) if len(mo.edges_unique) else h
-        dist, _ = otree.query(V, workers=-1)
+        dist, _ = otree.query(V, workers=perf.kd_workers())
         changed = dist > 0.05
         sto = _structure(mo)
         vol0 = float(sto["vol"].sum())
@@ -314,7 +317,7 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
                 is_new = bool(changed[vid].mean() > 0.3)
                 if is_new:
                     Vo = np.asarray(orig.mesh.vertices)
-                    _, on = otree.query(V[vid], workers=-1)
+                    _, on = otree.query(V[vid], workers=perf.kd_workers())
                     t0 = thickness_at(Vo, No, Vo[on], No[on], rmax, ho, tree=otree)
                     is_new = bool(np.median(np.minimum(t0, rmax)) >= s.min_wall)
             tmin = float(t_s[mem].min())
@@ -365,7 +368,7 @@ def check_parts(parts, s, originals=None, log=print, progress=None):
     out = []
     n = len(parts)
     import concurrent.futures as cf
-    workers = max(1, min(4, n))
+    workers = max(1, min(4, n, perf.budget() // 4))
     if progress:
         progress(0, n, "零件体检")
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:

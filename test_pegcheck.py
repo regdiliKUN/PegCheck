@@ -144,6 +144,91 @@ def test_undercut():
     check(uc and uc[0].level == "bad" and abs(depth - 0.35) < 0.08, f"头比孔口大 0.35 判倒扣（{depth:.2f}）")
 
 
+def _tm(x):
+    m = x.to_mesh()
+    return trimesh.Trimesh(m.vert_properties[:, :3], m.tri_verts)
+
+
+def _peg_in_dome(px, tip, gap=0.15, endgap=0.6):
+    """方桩（3×3）从平面 z=4 插进球面零件（半径 8 的球切掉 z>4）。px：桩离球心的偏移，tip：桩头高度。"""
+    import manifold3d as m3
+    host = m3.Manifold.sphere(8, 128) - m3.Manifold.cube((40, 40, 20)).translate((-20, -20, 4))
+    male = m3.Manifold.cylinder(4, 6.8, 6.8, 128).translate((0, 0, 4))
+    peg = m3.Manifold.cube((3, 3, 4 - tip)).translate((px - 1.5, -1.5, tip))
+    hole = m3.Manifold.cube((3 + 2 * gap, 3 + 2 * gap, 4 - tip + endgap + 1)).translate(
+        (px - 1.5 - gap, -1.5 - gap, tip - endgap))
+    return [c.Part("公件", _tm(male + peg), ""), c.Part("母件", _tm(host - hole), "")]
+
+
+def test_pegwall():
+    print("[6] 桩位穿出 / 孔壁过薄")
+    def run(px, tip):
+        res = c.check_all(_peg_in_dome(px, tip), c.Settings(workers=1), log=lambda m: None)
+        regs = [r for pr in res for r in pr.regions]
+        return ([r for r in regs if r.kind == "桩位穿出"], [r for r in regs if r.kind == "孔壁过薄"],
+                [r for r in regs if r.kind == "桩位"])
+    out, thin, pegs = run(0, 0)
+    check(pegs and not out and not thin, f"球心处短方桩：不报穿出、不报孔壁薄（{[r.verdict for r in out + thin]}）")
+    out, thin, _ = run(4, -4)
+    w = thin[0].feats["wall"] if thin else None
+    check(not out and thin and 0.4 < w < 0.8, f"靠边长桩：孔壁过薄，最薄约 0.53（{w}）")
+    out, thin, _ = run(4, -6.5)
+    o = out[0].feats["out"] if out else None
+    check(out and out[0].level == "bad" and 0.8 < o < 1.8, f"桩头从球面穿出，伸出约 1.2（{o}）")
+    # 原有样例不能误报
+    import glob
+    for fs in ([os.path.join(HERE, "samples", "身体.stl"), os.path.join(HERE, "samples", "头部.stl")],
+               sorted(glob.glob(os.path.join(HERE, "samples", "倒扣示例", "*.stl")))):
+        s = c.Settings(workers=1)
+        res = c.check_all(c.load_parts(fs, s, log=lambda m: None), s, log=lambda m: None)
+        bad = [r.verdict for pr in res for r in pr.regions if r.kind in ("桩位穿出", "孔壁过薄")]
+        check(not bad, f"样例 {os.path.basename(os.path.dirname(fs[0])) if '倒扣' in fs[0] else '身体/头部'} 不误报（{bad}）")
+
+
+def test_fix():
+    print("[7] 倒扣自动切分修复（球嵌进方块，孔按球挖、留 0.15 间隙）")
+    import manifold3d as m3
+    import pegcheck_fix as fx
+    import pegcheck_undercut  # noqa: F401
+    ball = m3.Manifold.sphere(5, 96)
+    box = m3.Manifold.cube((16, 16, 12)).translate((-8, -8, -10)) - m3.Manifold.sphere(5.15, 96)
+    s = c.Settings(workers=1)
+    res = c.check_all([c.Part("球", _tm(ball), "ball.stl"), c.Part("方块", _tm(box), "box.stl")], s,
+                      log=lambda m: None)
+    pr = res[0]
+    check(any(r.kind == "倒扣" for r in pr.regions), "修复前判倒扣")
+    fix = fx.plan(pr, s, log=lambda m: None)
+    best = fix.best
+    check(best is not None, f"找到合格方案（{[p.status for p in fix.plans]}）")
+    if best is None:
+        return
+    n = best.normal
+    check(abs(abs(n[2]) - 1) < 0.02, f"切面水平（法向 {np.round(n, 3)}）")
+    check("可直线装入" in best.undercut, f"复验：可直线装入（{best.undercut}）")
+    check(best.wall_a is None and best.wall_b is None, "复验：没有新出现的薄壁")
+    va0, va1 = best.vol_a
+    vb0, vb1 = best.vol_b
+    check(abs((va1 + vb1) - (va0 + vb0)) < 0.05 * (va0 + vb0), f"总体积基本不变（{va0 + vb0:.0f} → {va1 + vb1:.0f}）")
+    bad = [p for p in fix.plans if p.checked and not p.ok]
+    check(all(p.problems for p in bad), "不合格方案都写明了原因")
+    # 输出不覆盖原件
+    import tempfile
+    d = tempfile.mkdtemp()
+    files = fx.export(fix, best, d, s)
+    check(len(files) == 3 and all(os.path.exists(f) for f in files), f"导出两件 + 对比表（{[os.path.basename(f) for f in files]}）")
+    a2 = trimesh.load(files[0])
+    check(a2.is_watertight, "导出的网格是封闭的")
+    check(not [r for r in pr.regions if r.kind in ("桩位穿出", "孔壁过薄")], "球不是桩：不报桩位穿出 / 孔壁过薄")
+    # 倒扣卡在桩本身上（桩头比孔口大）：平面切分会把桩并掉，不能给“合格”
+    import glob
+    fs = sorted(glob.glob(os.path.join(HERE, "samples", "倒扣示例", "*.stl")))
+    res = c.check_all(c.load_parts(fs, s, log=lambda m: None), s, log=lambda m: None)
+    msgs = []
+    fix = fx.plan(res[0], s, log=msgs.append)
+    check(fix.best is None and any("卡在桩本身" in m for m in msgs),
+          f"带头的桩：不给合格方案，诊断为倒扣卡在桩上（{[p.status for p in fix.plans if p.checked]}）")
+
+
 def test_lan_review():
     exp = r"D:\pegcheck_test\export"
     if not os.path.isdir(exp):
@@ -181,6 +266,8 @@ if __name__ == "__main__":
     test_wavy_surfaces_not_peg()
     test_health()
     test_undercut()
+    test_pegwall()
+    test_fix()
     if "--quick" not in sys.argv:
         test_lan_review()
     print("\n全部通过" if not FAILS else f"\n{len(FAILS)} 项失败")

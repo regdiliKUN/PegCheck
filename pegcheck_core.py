@@ -21,6 +21,9 @@ import math
 import os
 from dataclasses import dataclass, field
 
+import pegcheck_perf as perf
+perf.early_env()                    # 数学库线程封顶，必须在 numpy 载入前
+
 import numpy as np
 import trimesh
 import pegcheck_undercut as undercut
@@ -71,6 +74,7 @@ class Settings:
     min_peg_diameter: float = 1.0    # 桩/孔最小直径 (mm)，更小的当成表面细节
     min_reverse_verts: int = 10      # 反向穿插至少多少个顶点才报告
     workers: int = 0                 # 并行任务数，0 = 按电脑配置自动
+    perf_mode: str = "均衡"          # CPU 占用：省电 / 均衡 / 全速（见 pegcheck_perf）
     min_interf_area: float = 0.1     # 穿插面积至少多少 mm² 才算干涉（几个零星顶点不算）
     min_interf_frac: float = 0.02    # 或者占配合面积的比例
     zero_gap: float = 0.03           # 平均间隙低于这个值 = 零间隙（做成了贴死）
@@ -78,6 +82,11 @@ class Settings:
     do_undercut: bool = True         # 检查能不能直线装进去 / 拔出来
     undercut_allow: float = 0.05     # 挡住深度小于这个值忽略 (mm)
     undercut_min_area: float = 0.3   # 挡住面积小于这个值忽略 (mm²)
+    # 桩位穿出 / 孔壁过薄
+    do_pegwall: bool = True          # 检查桩有没有从被装配件外表面穿出、孔周围壁厚够不够
+    peg_min_wall: float = 1.5        # 孔壁最小厚度 (mm)，翻硅胶模建议 1.5–2
+    peg_expose_area: float = 0.2     # 桩露出面积小于这个值忽略 (mm²)
+    peg_thin_area: float = 0.2       # 孔壁薄区面积小于这个值忽略 (mm²)
     # 零件体检
     do_health: bool = True           # 检测壁厚 / 破洞 / 碎块 / 空腔 / 环
     min_wall: float = 0.5            # 最小壁厚 (mm)，更薄的成片区域报告
@@ -170,16 +179,18 @@ def hardware_info():
     return (os.cpu_count() or 4), total_ram_gb()
 
 
-def auto_workers():
-    """按电脑配置决定同时跑几个任务：大约用一半的线程数，并按内存限制（每个任务预留约 3 GB）。"""
+def auto_workers(mode=None):
+    """按电脑配置和 CPU 占用档位决定同时跑几个任务：档位线程预算的一半（全速 = 线程数一半，
+    均衡 = 四分之一，省电 = 八分之一），并按内存限制（每个任务预留约 3 GB）。"""
     threads, ram = hardware_info()
-    by_cpu = max(1, threads // 2)
+    by_cpu = max(1, perf.budget(mode) // 2)
     by_ram = max(1, int(ram * 0.6 // 3))
     return max(1, min(by_cpu, by_ram, 16))
 
 
 def resolve_workers(s, n_tasks):
-    w = s.workers if s.workers and s.workers > 0 else auto_workers()
+    perf.set_mode(getattr(s, "perf_mode", perf.DEFAULT))
+    w = s.workers if s.workers and s.workers > 0 else auto_workers(getattr(s, "perf_mode", None))
     return max(1, min(w, n_tasks))
 
 
@@ -391,7 +402,7 @@ def load_parts(paths, settings, log=print):
         import multiprocessing as mp
         log(f"并行读取：{n} 个进程")
         try:
-            with cf.ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
+            with perf.single_thread_children(),                     cf.ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
                 futs = {ex.submit(_load_one, p, settings.unit_scale, settings.split_components): k
                         for k, p in enumerate(paths)}
                 for f in cf.as_completed(futs):
@@ -828,6 +839,9 @@ def analyze_pair(a: Part, b: Part, s: Settings, sd=None):
             sign=float(np.average(np.sign(cosr) == sgn, weights=w)),
             interf_area=float(wc[interf].sum()), interf_frac=float(wc[interf].sum() / max(wc.sum(), 1e-12)),
             raw_min=float(g.min()), height=height, close_area=float(wc.sum()), n_close=int(close.sum()),
+            # 几何（mm，世界坐标）：桩位穿出 / 孔壁检查、倒扣修复保护桩位用
+            axis=tuple(float(x) for x in axis), c_mm=tuple(float(x) for x in cen3),
+            rmax=float(np.percentile(rr, 98)), z_plane=z_plane, zm=zm, z0=float(z0), z1=float(z1),
         )
         _judge_peg(r, s)
         regions.append(r)
@@ -1015,6 +1029,12 @@ def _check_pair(a, b, s):
                                   f"疑似：{b.name} 有 {rcount} 个顶点在 {a.name} 内侧 {abs(rmin):.3f}mm"
                                   f"（网格不封闭，无法确认）", level="warn"))
     logs.append(f"   找到 {len(pr.pegs)} 个桩位，{len(regions) - len(pr.pegs)} 个其他区域")
+    if s.do_pegwall and pr.pegs:
+        try:
+            import pegcheck_pegwall as pegwall
+            logs += pegwall.check_pair(pr, s, __import__(__name__))
+        except Exception as e:      # 不影响其他检测结果
+            logs.append(f"   [提示] 桩位穿出/孔壁检查失败：{e}")
     if s.do_undercut:
         logs.append(_check_undercut(pr, s))
     return pr, logs
@@ -1152,8 +1172,14 @@ def region_colors(pr: "PairResult", s: Settings):
     bad = near & (sd < -s.interference_eps)
     c[bad] = (230, 30, 30)
     for r in pr.regions:
+        if r.vert_idx is None or not len(r.vert_idx):
+            continue
         if r.kind == "倒扣":
             c[r.vert_idx] = (200, 60, 230)                           # 倒扣挡住的地方：紫色
+        elif r.kind == "桩位穿出":
+            c[r.vert_idx] = (255, 40, 200)                           # 桩穿出外表面：品红
+        elif r.kind == "孔壁过薄":
+            c[r.vert_idx] = (255, 210, 0) if r.level == "warn" else (255, 120, 0)   # 孔壁薄：黄 / 橙
     return c
 
 
@@ -1295,6 +1321,9 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
     if healths:
         out.extend(_health_html(healths, s, color))
     out.append("<p class='muted'>间隙均为单边值（直径方向间隙 ≈ 2 × 单边）。负数 = 穿插干涉。"
-               "偏心 = 桩与孔中心错开的距离。端部间隙 = 桩头到孔底。</p></body></html>")
+               "偏心 = 桩与孔中心错开的距离。端部间隙 = 桩头到孔底。"
+               f"桩位穿出 = 装好位置下桩有一部分落在被装配件外面、从外面看得见（“最小间隙”列为负的伸出量）；"
+               f"孔壁过薄 = 孔周围剩余壁厚低于 {s.peg_min_wall:.1f} mm（“最小间隙”列为最薄壁厚），"
+               f"翻硅胶模易成破孔。</p></body></html>")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out))
