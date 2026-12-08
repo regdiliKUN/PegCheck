@@ -351,6 +351,12 @@ class _GL:
 
 def _child_main(conn, frac):
     """GPU 子进程主循环。驱动在这里崩溃只会让这个进程退出。"""
+    if os.name == "nt":
+        try:                       # 驱动崩溃时不弹“程序已停止工作”对话框，直接退出（主进程会改用 CPU）
+            import ctypes
+            ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+        except Exception:
+            pass
     try:
         import numpy as np
         import pegcheck_gpu_kernels as K
