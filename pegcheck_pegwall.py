@@ -54,6 +54,20 @@ def _cast(pts, dirs, tri, fn):
     t_in = np.full(len(pts), np.inf)
     t_out = np.full(len(pts), np.inf)
     back = 0.3                                   # 起点往桩里退一点：零间隙、轻微穿插也能测到孔壁
+    # GPU：所有点各自的方向一次算完（CPU 版要按 400 个方向分组，每组重新分格）
+    o = pts - sph[k] * back
+    ti = uc.gpu.ray_t(o, sph[k], tri, fn)
+    if ti is not None:
+        ok = np.isfinite(ti)
+        to = np.full(len(pts), np.inf)
+        if ok.any():
+            r = uc.gpu.ray_t(o[ok], sph[k][ok], tri, fn, exits=True, after=ti[ok])
+            if r is not None:
+                to[ok] = r
+            else:
+                ti = None
+        if ti is not None:
+            return ti - back, to - back, sph[k]
     for g in np.unique(k):
         sel = np.nonzero(k == g)[0]
         d = sph[g]

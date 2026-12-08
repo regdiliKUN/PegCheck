@@ -268,6 +268,7 @@ def main():
                     self._check()
                     self.log.emit(m)
                 perf.set_mode(self.s.perf_mode)
+                perf.set_gpu(self.s.gpu_mode)
                 self.progress.emit(0, 0, "读取模型…")
                 parts = core.load_parts(self.files, self.s, log=log)
                 if len(parts) < 2 and not self.s.do_health:
@@ -546,6 +547,7 @@ def main():
             try:
                 import pegcheck_fix as fx
                 perf.set_mode(self.s.perf_mode)
+                perf.set_gpu(self.s.gpu_mode)
                 self.result = fx.plan(self.pr, self.s, gap=self.gap, min_wall=self.wall,
                                       log=self.log.emit, progress=lambda k, n, t: self.prog.emit(k, n, t))
             except Exception as e:
@@ -989,6 +991,15 @@ def main():
                                  "电脑再忙也让桌面和其他程序先跑，不会卡死（推荐均衡）。\n"
                                  "全速：用一半以上线程、正常优先级，最快，但检测时电脑会比较卡。")
             form.addRow(flabel("CPU 占用", "检测时占用多少 CPU"), self.perf)
+            self.gpu = QtWidgets.QComboBox()
+            for k in perf.GPU_MODES:
+                self.gpu.addItem(k)
+            self.gpu.setCurrentText(perf.GPU_DEFAULT)
+            self.gpu.setToolTip("倒扣、桩位穿出检查里的射线计算放到显卡上算（N 卡 / A 卡 / 核显都行，需要 OpenGL 4.3）。\n"
+                                "自动：有能用的显卡就用；显卡不支持、驱动出错或卡住时自动改用 CPU，结果一样，\n"
+                                "程序不会因此崩溃（显卡计算在单独的进程里）。\n"
+                                "关：只用 CPU。")
+            form.addRow(flabel("GPU 加速", "射线计算用显卡算，出错自动改用 CPU"), self.gpu)
             v.addLayout(form)
             v.addWidget(self.split)
 
@@ -1225,6 +1236,7 @@ def main():
             self.do_pegwall.setChecked(q.value("pegwall", "true") == "true")
             self.peg_wall.setValue(float(q.value("peg_wall", 1.5)))
             self.perf.setCurrentText(str(q.value("perf", perf.DEFAULT)))
+            self.gpu.setCurrentText(str(q.value("gpu", perf.GPU_DEFAULT)))
             self._unit_changed()
 
         def _save(self):
@@ -1243,6 +1255,7 @@ def main():
             q.setValue("pegwall", "true" if self.do_pegwall.isChecked() else "false")
             q.setValue("peg_wall", self.peg_wall.value())
             q.setValue("perf", self.perf.currentText())
+            q.setValue("gpu", self.gpu.currentText())
 
         def pick_orig(self):
             d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择改动前的零件文件夹", self.qs.value("lastdir", ""))
@@ -1364,7 +1377,7 @@ def main():
                               do_health=self.do_health.isChecked(), min_wall=self.min_wall.value(),
                               do_undercut=self.do_undercut.isChecked(),
                               do_pegwall=self.do_pegwall.isChecked(), peg_min_wall=self.peg_wall.value(),
-                              perf_mode=self.perf.currentText())
+                              perf_mode=self.perf.currentText(), gpu_mode=self.gpu.currentText())
             if s.tol_min > s.tol_max:
                 QtWidgets.QMessageBox.warning(self, APP_TITLE, "间隙下限不能大于上限。")
                 return None

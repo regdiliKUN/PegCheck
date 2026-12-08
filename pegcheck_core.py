@@ -75,6 +75,7 @@ class Settings:
     min_reverse_verts: int = 10      # 反向穿插至少多少个顶点才报告
     workers: int = 0                 # 并行任务数，0 = 按电脑配置自动
     perf_mode: str = "均衡"          # CPU 占用：省电 / 均衡 / 全速（见 pegcheck_perf）
+    gpu_mode: str = "自动"           # GPU 加速：自动 / 关（见 pegcheck_gpu，出错自动改用 CPU）
     min_interf_area: float = 0.1     # 穿插面积至少多少 mm² 才算干涉（几个零星顶点不算）
     min_interf_frac: float = 0.02    # 或者占配合面积的比例
     zero_gap: float = 0.03           # 平均间隙低于这个值 = 零间隙（做成了贴死）
@@ -190,6 +191,7 @@ def auto_workers(mode=None):
 
 def resolve_workers(s, n_tasks):
     perf.set_mode(getattr(s, "perf_mode", perf.DEFAULT))
+    perf.set_gpu(getattr(s, "gpu_mode", perf.GPU_DEFAULT))
     w = s.workers if s.workers and s.workers > 0 else auto_workers(getattr(s, "perf_mode", None))
     return max(1, min(w, n_tasks))
 
@@ -1141,6 +1143,8 @@ def check_all(parts, s, log=print, progress=None):
             ex.shutdown(wait=False, cancel_futures=True)
     results = [r for r in out if r is not None]
     results.sort(key=lambda pr: pr.title)
+    if getattr(s, "gpu_mode", "关") != "关":
+        log(perf.gpu_status())
     if progress:
         progress(len(pairs), len(pairs), "完成")
     return results
