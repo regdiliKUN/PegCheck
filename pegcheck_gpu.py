@@ -186,6 +186,7 @@ class _Server:
         try:
             ok, info = self.conn.recv()
         except EOFError:
+            self.proc.join(3)                      # 先等进程真正退出，才拿得到退出码
             code = self.proc.exitcode
             self.kill()
             raise RuntimeError(f"显卡驱动初始化时出错（代码 {(code or 0) & 0xffffffff:#x}）")
