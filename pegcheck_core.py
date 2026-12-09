@@ -841,6 +841,7 @@ def analyze_pair(a: Part, b: Part, s: Settings, sd=None):
             sign=float(np.average(np.sign(cosr) == sgn, weights=w)),
             interf_area=float(wc[interf].sum()), interf_frac=float(wc[interf].sum() / max(wc.sum(), 1e-12)),
             raw_min=float(g.min()), height=height, close_area=float(wc.sum()), n_close=int(close.sum()),
+            outward=float(outward),   # > 0：A 这一侧是凸起（桩），< 0：A 这一侧是孔（调公差时判断哪件是桩）
             # 几何（mm，世界坐标）：桩位穿出 / 孔壁检查、倒扣修复保护桩位用
             axis=tuple(float(x) for x in axis), c_mm=tuple(float(x) for x in cen3),
             rmax=float(np.percentile(rr, 98)), z_plane=z_plane, zm=zm, z0=float(z0), z1=float(z1),

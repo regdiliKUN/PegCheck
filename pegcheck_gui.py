@@ -825,6 +825,300 @@ def main():
                 QtWidgets.QApplication.quit()
             QtCore.QTimer.singleShot(300, go)
 
+    # ------------------------------------------------------------- 桩位公差调整
+    class TolJob(QtCore.QThread):
+        log = QtCore.Signal(str)
+
+        def __init__(self, pr, regions, s, target, end, mode, parent):
+            super().__init__(parent)
+            self.args = (pr, regions, s, target, end, mode)
+            self.result = self.error = None
+
+        def run(self):
+            import pegcheck_tol as tol
+            pr, regions, s, target, end, mode = self.args
+            try:
+                perf.set_mode(s.perf_mode)
+                self.result = tol.adjust(pr, regions, s, target=target, end_target=end, mode=mode,
+                                         log=self.log.emit)
+            except Exception as e:
+                self.error = str(e) if isinstance(e, tol.TolError) else traceback.format_exc()
+
+    class TolDialog(QtWidgets.QDialog):
+        """把选中桩位的单边间隙调到目标值（缩桩 / 扩孔），复验后导出新零件"""
+        COLS = ["调整", "桩位", "类型", "直径", "现在 平均", "最小", "端部", "现在结论",
+                "调整后 平均", "最小", "端部", "复验结论"]
+
+        def __init__(self, parent, pr, s, region=None, auto=None):
+            super().__init__(parent)
+            self.pr, self.s, self.auto = pr, s, auto
+            self.res = None
+            self.job = None
+            self.setWindowTitle(f"调整桩位公差 · {pr.a.name} ↔ {pr.b.name}")
+            self.resize(1280, 780)
+            if os.environ.get("PEGCHECK_TESTPOS"):
+                self.setAttribute(Qt.WA_ShowWithoutActivating)
+                self.move(parent.pos() + QtCore.QPoint(40, 40))
+            v = QtWidgets.QVBoxLayout(self)
+            intro = QtWidgets.QLabel(
+                "把勾选的桩位单边间隙调到目标值：方桩的每个平整侧面各自平移到目标间隙（顺带摆正一边紧一边松），"
+                "圆桩整圈沿法线统一平移；桩头到孔底不够“端部间隙”时桩头缩短 / 孔底挖深。"
+                "桩根、孔口外的面不动，零件其他地方一个顶点都不改。改完用同一套检测复验，导出新文件（不覆盖原件）。")
+            intro.setWordWrap(True)
+            intro.setObjectName("muted")
+            v.addWidget(intro)
+            row = QtWidgets.QHBoxLayout()
+
+            def sp(val, lo, hi, step, tip):
+                x = QtWidgets.QDoubleSpinBox()
+                x.setRange(lo, hi)
+                x.setSingleStep(step)
+                x.setDecimals(3)
+                x.setValue(val)
+                x.setSuffix(" mm")
+                x.setToolTip(tip)
+                return x
+            mid = (s.tol_min + s.tol_max) / 2
+            self.target = sp(mid, -0.2, 1.0, 0.01, "调整后桩和孔之间的单边间隙，默认取间隙设置的中间值")
+            self.end = sp(max(mid, s.tol_max), 0.0, 3.0, 0.05,
+                          "桩头到孔底至少留这么多；已经够了就不动（不会把桩加长）")
+            self.mode = QtWidgets.QComboBox()
+            self.mode.addItems(["缩桩（改桩所在的零件）", "扩孔（改孔所在的零件）"])
+            self.mode.setToolTip("一般缩桩：桩在外面看不见，改了不影响外形；桩已经很细时选扩孔")
+            for t, w in (("目标单边间隙", self.target), ("端部间隙至少", self.end), ("做法", self.mode)):
+                l = QtWidgets.QLabel(t)
+                l.setObjectName("muted")
+                row.addWidget(l)
+                row.addWidget(w)
+                row.addSpacing(12)
+            self.run_btn = QtWidgets.QPushButton("计算并复验")
+            self.run_btn.clicked.connect(self.start)
+            row.addWidget(self.run_btn)
+            row.addStretch(1)
+            self.status = QtWidgets.QLabel("勾选要调整的桩位，然后点“计算并复验”")
+            self.status.setObjectName("hint")
+            row.addWidget(self.status)
+            v.addLayout(row)
+            self.bar = QtWidgets.QProgressBar()
+            self.bar.setTextVisible(False)
+            self.bar.setFixedHeight(6)
+            self.bar.setRange(0, 1)
+            v.addWidget(self.bar)
+            split = QtWidgets.QSplitter(Qt.Horizontal)
+            left = QtWidgets.QWidget()
+            lv = QtWidgets.QVBoxLayout(left)
+            lv.setContentsMargins(0, 0, 0, 0)
+            self.table = QtWidgets.QTableWidget(len(pr.pegs), len(self.COLS))
+            self.table.setHorizontalHeaderLabels(self.COLS)
+            self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
+            self.table.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
+            self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+            self.table.verticalHeader().hide()
+            self.table.horizontalHeader().setStretchLastSection(True)
+            self.table.itemSelectionChanged.connect(lambda: self.show_3d(keep=False))
+            for i, r in enumerate(pr.pegs):
+                chk = QtWidgets.QTableWidgetItem("")
+                chk.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                on = (r is region) if region is not None else r.level in ("bad", "warn")
+                chk.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                self.table.setItem(i, 0, chk)
+                vals = [f"{r.kind}{r.index}", r.gender, fmt(r.diameter, 2), fmt(r.gap_mean), fmt(r.gap_min),
+                        fmt(r.end_gap), r.verdict]
+                for j, t in enumerate(vals, 1):
+                    it = QtWidgets.QTableWidgetItem(t)
+                    if j == 7:
+                        it.setForeground(QtGui.QColor(C.get(r.level, C["muted"])))
+                    self.table.setItem(i, j, it)
+            self.table.resizeColumnsToContents()
+            lv.addWidget(self.table, 3)
+            self.logbox = QtWidgets.QPlainTextEdit()
+            self.logbox.setReadOnly(True)
+            lv.addWidget(self.logbox, 2)
+            split.addWidget(left)
+            right = QtWidgets.QWidget()
+            rv = QtWidgets.QVBoxLayout(right)
+            rv.setContentsMargins(0, 0, 0, 0)
+            self.viewer = Viewer()
+            self.viewer.setMinimumSize(380, 300)
+            rv.addWidget(self.viewer, 1)
+            vr = QtWidgets.QHBoxLayout()
+            self.after = QtWidgets.QCheckBox("显示调整后")
+            self.after.setChecked(True)
+            self.after.toggled.connect(lambda _: self.show_3d(keep=True))
+            self.other_on = QtWidgets.QCheckBox("显示对面零件")
+            self.other_on.setChecked(True)
+            self.other_on.toggled.connect(lambda _: self.show_3d(keep=True))
+            vr.addWidget(self.after)
+            vr.addWidget(self.other_on)
+            vr.addStretch(1)
+            lg = QtWidgets.QLabel("<span style='color:#ff9a4a'>■</span> 改的零件 &nbsp;"
+                                  "<span style='color:#5b8cff'>■</span> 对面零件")
+            lg.setObjectName("muted")
+            vr.addWidget(lg)
+            rv.addLayout(vr)
+            split.addWidget(right)
+            split.setSizes([760, 500])
+            v.addWidget(split, 1)
+            bb = QtWidgets.QHBoxLayout()
+            self.detail = QtWidgets.QLabel("")
+            self.detail.setWordWrap(True)
+            self.detail.setObjectName("muted")
+            bb.addWidget(self.detail, 1)
+            self.exp_btn = QtWidgets.QPushButton("导出调整后的零件…")
+            self.exp_btn.setEnabled(False)
+            self.exp_btn.clicked.connect(self.export)
+            close = QtWidgets.QPushButton("关闭")
+            close.clicked.connect(self.reject)
+            bb.addWidget(self.exp_btn)
+            bb.addWidget(close)
+            v.addLayout(bb)
+            sel = pr.pegs.index(region) if region in pr.pegs else 0
+            if pr.pegs:
+                self.table.selectRow(sel)
+            if auto:
+                QtCore.QTimer.singleShot(50, self.start)
+
+        def chosen(self):
+            return [r for i, r in enumerate(self.pr.pegs) if self.table.item(i, 0).checkState() == Qt.Checked]
+
+        def mode_name(self):
+            return "缩桩" if self.mode.currentIndex() == 0 else "扩孔"
+
+        def start(self):
+            if self.job is not None:
+                return
+            regs = self.chosen()
+            if not regs:
+                self.status.setText("先勾选要调整的桩位")
+                return
+            self.res = None
+            self.logbox.clear()
+            self.exp_btn.setEnabled(False)
+            self.run_btn.setEnabled(False)
+            for i in range(self.table.rowCount()):
+                for j in range(8, 12):
+                    self.table.setItem(i, j, QtWidgets.QTableWidgetItem(""))
+            self.bar.setRange(0, 0)
+            self.status.setText("正在调整并复验…（大模型可能要一两分钟）")
+            self.job = TolJob(self.pr, regs, self.s, self.target.value(), self.end.value(), self.mode_name(), self)
+            self.job.log.connect(self.logbox.appendPlainText)
+            self.job.finished.connect(self._done)
+            self.job.start()
+
+        def _done(self):
+            job, self.job = self.job, None
+            self.run_btn.setEnabled(True)
+            self.bar.setRange(0, 1)
+            self.bar.setValue(1)
+            if job.error:
+                self.status.setText("没法调整")
+                self.logbox.appendPlainText(job.error)
+                self.detail.setText(f"<span style='color:{C['bad']}'>没法调整：</span>{job.error.strip().splitlines()[-1]}")
+                self._auto_finish()
+                return
+            res = self.res = job.result
+            for j in res.jobs:
+                i = self.pr.pegs.index(j.region)
+                q = j.after
+                vals = ([fmt(q.gap_mean), fmt(q.gap_min), fmt(q.end_gap), q.verdict] if q is not None
+                        else ["-", "-", "-", ""])
+                if j.problems:
+                    vals[3] = (vals[3] + "；" if vals[3] else "") + "；".join(j.problems)
+                for k, t in enumerate(vals):
+                    it = QtWidgets.QTableWidgetItem(t)
+                    it.setToolTip(t)
+                    if k == 3:
+                        lv = "bad" if j.problems else (q.level if q is not None else "bad")
+                        it.setForeground(QtGui.QColor(C.get(lv, C["muted"])))
+                    self.table.setItem(i, 8 + k, it)
+            self.table.resizeColumnsToContents()
+            self.exp_btn.setEnabled(bool(res.new_meshes))
+            self.exp_btn.setText("导出调整后的零件…" if res.ok else "导出调整后的零件（复验有问题）…")
+            txt = (f"改了：{'、'.join(res.new_meshes)}；最大顶点移动 {res.max_move:.3f} mm。")
+            probs = res.problems + [f"{j.label}：{p}" for j in res.jobs for p in j.problems]
+            if probs:
+                txt += f"<br><span style='color:{C['bad']}'>问题：</span>" + "；".join(probs)
+            if res.notes:
+                txt += "<br>备注：" + "；".join(res.notes)
+            self.detail.setText(txt)
+            self.status.setText("复验合格，可以导出" if res.ok else "复验有问题（见下方），导出前请确认")
+            self.show_3d(keep=False)
+            self._auto_finish()
+
+        def show_3d(self, keep=False):
+            r = self.table.currentRow()
+            if r < 0 or r >= len(self.pr.pegs):
+                return
+            reg = self.pr.pegs[r]
+            c = np.asarray(reg.feats.get("c_mm", reg.center), float)
+            R = (reg.diameter or 4) * 1.2 + 3
+
+            def crop(m):
+                if m is None:
+                    return None, []
+                d = np.abs(m.triangles_center - c).max(1)
+                return m.vertices, m.faces[d < R]
+            import pegcheck_tol as tol
+            male, female = tol._male_female(self.pr, reg)
+            tgt, oth = (male, female) if self.mode_name() == "缩桩" else (female, male)
+            job = next((j for j in (self.res.jobs if self.res else []) if j.region is reg), None)
+            if job is not None and job.target is not None:
+                tgt, oth = job.target, job.other
+            mesh = tgt.mesh
+            if self.after.isChecked() and self.res is not None and tgt.name in self.res.new_meshes:
+                mesh = self.res.new_meshes[tgt.name]
+            meshes = [(*crop(mesh), (1.0, 0.60, 0.29, 1.0), False)]
+            if self.other_on.isChecked():
+                meshes.append((*crop(oth.mesh), (0.36, 0.55, 1.0, 0.30), True))
+            self.viewer.show_scene(meshes, ("tol", r, self.after.isChecked(), self.other_on.isChecked(),
+                                            id(self.res)), keep_view=keep)
+
+        def export(self, folder=None):
+            res = self.res
+            if res is None or not res.new_meshes:
+                return
+            if not res.ok and not folder:
+                probs = res.problems + [p for j in res.jobs for p in j.problems]
+                r = QtWidgets.QMessageBox.question(self, APP_TITLE, "复验有问题：\n" + "\n".join(probs) + "\n\n仍然导出吗？")
+                if r != QtWidgets.QMessageBox.Yes:
+                    return
+            if not folder:
+                start = os.path.join(os.path.dirname(self.pr.a.source or ""), "公差调整输出")
+                folder = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出文件夹（不会覆盖原件）", start)
+                if not folder:
+                    return
+            import pegcheck_tol as tol
+            try:
+                files = tol.export(res, folder, self.s)
+            except Exception as e:
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, f"导出失败：{e}")
+                return
+            self.status.setText(f"已导出到 {folder}")
+            self.logbox.appendPlainText("已导出：\n  " + "\n  ".join(files))
+            return files
+
+        def _auto_finish(self):
+            """开发自检：PEGCHECK_AUTOTOL=输出文件夹 —— 算完导出、截图、退出"""
+            if not self.auto:
+                return
+
+            def go():
+                os.makedirs(self.auto, exist_ok=True)
+                lines = []
+                if self.res is not None:
+                    import pegcheck_tol as tol
+                    lines.append(tol.report_text(self.res))
+                    lines += ["EXPORT\t" + f for f in (self.export(self.auto) or [])]
+                lines.append("AUTOTOL DONE")
+                QtCore.QTimer.singleShot(2500, lambda: finish(lines))
+
+            def finish(lines):
+                self.grab().save(os.path.join(self.auto, "tol_dialog.png"))
+                with open(os.path.join(self.auto, "autotol.txt"), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines + self.logbox.toPlainText().splitlines()))
+                QtWidgets.QApplication.quit()
+            QtCore.QTimer.singleShot(300, go)
+
     # ------------------------------------------------------------- 主窗口
     class Main(QtWidgets.QMainWindow):
         def __init__(self):
@@ -1187,6 +1481,11 @@ def main():
             self.fix_btn.clicked.connect(self.open_fix)
             self.fix_btn.hide()
             vb.addWidget(self.fix_btn)
+            self.tol_btn = QtWidgets.QPushButton("调整公差…")
+            self.tol_btn.setToolTip("把桩位的单边间隙调到目标值（缩桩或扩孔），复验后导出新零件")
+            self.tol_btn.clicked.connect(self.open_tol)
+            self.tol_btn.hide()
+            vb.addWidget(self.tol_btn)
             reset = QtWidgets.QPushButton("重置视角")
             reset.setObjectName("link")
             reset.clicked.connect(self._reset_view)
@@ -1479,6 +1778,18 @@ def main():
                             self.fix_target = pr
                             self._autofix = self.open_fix(auto=os.environ["PEGCHECK_AUTOFIX"])
                             return
+            if os.environ.get("PEGCHECK_AUTOTOL"):   # 开发自检：对第一个不合格（没有就第一个）桩位调公差
+                hits = [(pi, ri) for pi, pr in enumerate(self.results) for ri, r in enumerate(pr.regions)
+                        if r.kind == "桩位"]
+                hits.sort(key=lambda h: self.results[h[0]].regions[h[1]].level != "bad")
+                if hits:
+                    it = self._find_item(*hits[0])
+                    if it:
+                        self.tree.setCurrentItem(it)
+                    pr = self.results[hits[0][0]]
+                    self.tol_target = (pr, pr.regions[hits[0][1]])
+                    self._autotol = self.open_tol(auto=os.environ["PEGCHECK_AUTOTOL"])
+                    return
             want = os.environ.get("PEGCHECK_SELECT")
             if want:  # 开发自检：截图前选中第一条指定类型的结果（例如 孔壁过薄）
                 hit = next(((pi, ri) for pi, pr in enumerate(self.results)
@@ -1613,6 +1924,9 @@ def main():
                 return
             data = cur.data(0, Qt.UserRole)
             if data and data[0] == "h":
+                self.fix_btn.hide()
+                self.tol_btn.hide()
+                self.tol_target = None
                 _, hi, ii = data
                 h = self.healths[hi]
                 self.viewer.show_health(h, self.settings)
@@ -1633,6 +1947,14 @@ def main():
             self.viewer.clear_marks()
             self.fix_target = pr if ri is not None and pr.regions[ri].kind == "倒扣" else None
             self.fix_btn.setVisible(self.fix_target is not None)
+            reg = pr.regions[ri] if ri is not None else None
+            if reg is not None and reg.kind == "桩位":
+                self.tol_target = (pr, reg)
+            elif ri is None and pr.pegs:
+                self.tol_target = (pr, None)
+            else:
+                self.tol_target = None
+            self.tol_btn.setVisible(self.tol_target is not None)
             if ri is None:
                 self.detail.setHtml(self._pair_html(pr))
                 if pr.a_mesh is not None:
@@ -1786,6 +2108,17 @@ def main():
             if pr is None:
                 return
             dlg = FixDialog(self, pr, self.settings, auto=auto)
+            if auto:
+                dlg.show()
+                return dlg
+            dlg.exec()
+
+        # ---------------- 桩位公差调整
+        def open_tol(self, auto=None):
+            tg = getattr(self, "tol_target", None)
+            if tg is None:
+                return
+            dlg = TolDialog(self, tg[0], self.settings, region=tg[1], auto=auto)
             if auto:
                 dlg.show()
                 return dlg

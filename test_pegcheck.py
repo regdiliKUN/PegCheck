@@ -327,6 +327,30 @@ def test_lan_review():
     check(24 <= n_pegs <= 30, f"桩位数量在人工核对范围内（实际 {n_pegs}，人工确认约 27）")
 
 
+def test_tol():
+    print("[9] 调整桩位公差：缩桩 / 扩孔都要回到目标间隙，网格保持封闭，其他地方不动")
+    import pegcheck_tol as tol
+    s = c.Settings(workers=1)
+    parts = c.load_parts([os.path.join(HERE, "samples", "身体.stl"), os.path.join(HERE, "samples", "头部.stl")],
+                         s, log=lambda m: None)
+    pr = c.check_all(parts, s, log=lambda m: None)[0]
+    for mode in ("缩桩", "扩孔"):
+        out = tol.adjust(pr, pr.pegs, s, target=0.15, end_target=0.2, mode=mode, log=lambda m: None)
+        gaps = [j.after.gap_mean for j in out.jobs if j.after is not None]
+        check(len(gaps) == 3 and all(abs(g - 0.15) < 0.01 for g in gaps),
+              f"{mode}：3 个桩都调到 0.15（{[round(g, 3) for g in gaps]}）")
+        check(out.ok, f"{mode}：复验合格（{out.problems}）")
+        for name, m in out.new_meshes.items():
+            check(m.is_watertight and m.is_winding_consistent, f"{mode}：{name} 仍是封闭网格")
+            old = pr.a.mesh if pr.a.name == name else pr.b.mesh
+            far = np.linalg.norm(old.vertices - np.array([0, 0, 12.0]), axis=1) > 14   # 离桩位很远的顶点
+            if len(m.vertices) == len(old.vertices):
+                check(np.abs(m.vertices[far] - old.vertices[far]).max() < 1e-9, f"{mode}：远处顶点没动")
+    out = tol.adjust(pr, pr.pegs[:1], s, target=0.15, end_target=0.8, mode="缩桩", log=lambda m: None)
+    e = out.jobs[0].after.end_gap
+    check(e is not None and abs(e - 0.8) < 0.03, f"桩头缩短到端部 0.8（{e}）")
+
+
 if __name__ == "__main__":
     test_samples()
     test_wavy_surfaces_not_peg()
@@ -335,6 +359,7 @@ if __name__ == "__main__":
     test_pegwall()
     test_fix()
     test_gpu()
+    test_tol()
     if "--quick" not in sys.argv:
         test_lan_review()
     print("\n全部通过" if not FAILS else f"\n{len(FAILS)} 项失败")
