@@ -285,7 +285,8 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
         lap(f"薄区分成 {nlab} 片判定；对点冲突 {clash.sum():,} 个改为分不清")
     back = role == 2
     front = role == 1
-    lap(f"正面 {front.sum():,}，背面 {back.sum():,}，分不清 {(role == 3).sum():,}（分不清的不动）")
+    lap(f"正面 {front.sum():,}，背面 {back.sum():,}，分不清 {(role == 3).sum():,}"
+        + ("（分不清的两面各推一半）" if ts.unsure_both else "（分不清的不动）"))
 
     # 3. 第一轮：背面补足差额；分不清正反面的两面各补一半
     unsure = role == 3
