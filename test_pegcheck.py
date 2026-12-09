@@ -351,6 +351,58 @@ def test_tol():
     check(e is not None and abs(e - 0.8) < 0.03, f"桩头缩短到端部 0.8（{e}）")
 
 
+def _thick_plate():
+    p = trimesh.creation.box(extents=(20, 20, 0.8))
+    for _ in range(5):
+        p = p.subdivide()
+    return trimesh.Trimesh(p.vertices, p.faces, process=True)
+
+
+def _thick_box(ext, pos):
+    b = trimesh.creation.box(extents=ext)
+    b.apply_translation(pos)
+    for _ in range(4):
+        b = b.subdivide()
+    return trimesh.Trimesh(b.vertices, b.faces, process=True)
+
+
+def test_thicken():
+    print("[10] 布料增厚：先推背面；背面顶到东西时正面补 70%；分不清正反两面各一半；复查不新增问题")
+    import pegcheck_thicken as tk
+    s = c.Settings()
+    q = lambda *_: None
+    # A：0.8mm 板，+z 是正面；下面"身体"左半离板 1.5mm（够推），右半只有 0.3mm（推不够）
+    pl = _thick_plate()
+    nbs = [c.Part("bodyL", _thick_box((10, 22, 4), (-5.2, 0, -3.9)), "synth"),
+           c.Part("bodyR", _thick_box((10, 22, 4), (5.2, 0, -2.7)), "synth")]
+    res = tk.thicken_checked(c.Part("plateA", pl, "synth"), nbs, s,
+                             tk.ThickenSettings(target=1.5, view_front=(0, 0, 1)), log=q)
+    V0, V1 = np.asarray(pl.vertices), np.asarray(res.new_mesh.vertices)
+    mid = lambda lo, hi: (V0[:, 0] > lo) & (V0[:, 0] < hi) & (np.abs(V0[:, 1]) < 6)
+    top, bot = V0[:, 2] > 0.39, V0[:, 2] < -0.39
+    th = lambda sel: V1[sel & top, 2].mean() - V1[sel & bot, 2].mean()
+    L, R = mid(-7, -3), mid(3, 7)
+    check(np.abs(V1[top & L] - V0[top & L]).max() < 1e-6, "背面够推的地方正面一点不动")
+    check(abs(th(L) - 1.5) < 0.03, f"背面够推：厚度到 1.5（{th(L):.3f}）")
+    gap = V1[bot & (V0[:, 0] > 1), 2].min() - (-0.7)
+    check(gap >= 0.095, f"背面推不够：和身体仍留出间隙（{gap:.3f} ≥ 0.1）")
+    fr = (V1[top & R, 2] - V0[top & R, 2]).mean()
+    check(abs(fr - 0.52 * 0.7) < 0.05, f"背面推不够：正面补差额的 70%（外扩 {fr:.3f}，期望≈0.36）")
+    check(not any(not p.startswith("体检：体积变化") for p in res.problems), f"复查没有新增问题 {res.problems}")
+    check(len(res.new_mesh.vertices) == len(pl.vertices) and np.array_equal(res.new_mesh.faces, pl.faces),
+          "只移动顶点，拓扑不变")
+    # B：悬空板，从侧面看，两面一样容易看到 → 两面各推一半
+    pl = _thick_plate()
+    res = tk.thicken_checked(c.Part("plateB", pl, "synth"), [], s,
+                             tk.ThickenSettings(target=1.5, view_front=(1, 0, 0)), log=q)
+    V0, V1 = np.asarray(pl.vertices), np.asarray(res.new_mesh.vertices)
+    C = mid(-5, 5)
+    up = (V1[C & (V0[:, 2] > 0.39), 2] - 0.4).mean()
+    dn = (-0.4 - V1[C & (V0[:, 2] < -0.39), 2]).mean()
+    check(abs(up + dn + 0.8 - 1.5) < 0.05 and abs(up - dn) < 0.05,
+          f"分不清正反：两面各推一半（上 {up:.3f} / 下 {dn:.3f}）")
+
+
 if __name__ == "__main__":
     test_samples()
     test_wavy_surfaces_not_peg()
@@ -360,6 +412,7 @@ if __name__ == "__main__":
     test_fix()
     test_gpu()
     test_tol()
+    test_thicken()
     if "--quick" not in sys.argv:
         test_lan_review()
     print("\n全部通过" if not FAILS else f"\n{len(FAILS)} 项失败")

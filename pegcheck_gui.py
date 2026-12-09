@@ -1119,6 +1119,248 @@ def main():
                 QtWidgets.QApplication.quit()
             QtCore.QTimer.singleShot(300, go)
 
+    class ThickJob(QtCore.QThread):
+        log = QtCore.Signal(str)
+
+        def __init__(self, part, neighbors, s, ts, parent):
+            super().__init__(parent)
+            self.args = (part, neighbors, s, ts)
+            self.result = self.error = None
+
+        def run(self):
+            import pegcheck_thicken as tk
+            part, neighbors, s, ts = self.args
+            try:
+                perf.set_mode(s.perf_mode)
+                self.result = tk.thicken_checked(part, neighbors, s, ts, log=self.log.emit)
+            except Exception:
+                self.error = traceback.format_exc()
+
+    class ThickDialog(QtWidgets.QDialog):
+        """布料 / 薄片增厚：先推背面；背面顶到东西推不够时正面往外补一部分；分不清正反的两面各推一半。
+        推完和相邻零件复查装配 / 公差，新出现不合格的地方自动收回再查。"""
+        DIRS = [("不指定（各方向一样看）", None), ("+Z", (0, 0, 1)), ("-Z", (0, 0, -1)), ("+Y", (0, 1, 0)),
+                ("-Y", (0, -1, 0)), ("+X", (1, 0, 0)), ("-X", (-1, 0, 0))]
+
+        def __init__(self, parent, part, parts, s, auto=None):
+            super().__init__(parent)
+            import pegcheck_thicken as tk
+            self.part, self.s, self.auto = part, s, auto
+            self.neighbors = tk.find_neighbors(part, [p for p in parts if p.name != part.name], reach=2.0)
+            self.res = None
+            self.job = None
+            self.setWindowTitle(f"布料增厚 · {part.name}")
+            self.resize(1280, 780)
+            if os.environ.get("PEGCHECK_TESTPOS"):
+                self.setAttribute(Qt.WA_ShowWithoutActivating)
+                self.move(parent.pos() + QtCore.QPoint(40, 40))
+            v = QtWidgets.QVBoxLayout(self)
+            intro = QtWidgets.QLabel(
+                "把薄于目标厚度的布料加厚，尽量不改外观：先只推背面（观众看不到的那面）；背面顶到相邻零件推不够时，"
+                "正面往外补差额的一部分；两面都看得到、分不清正反的地方两面各推一半。布料边缘按“边缘渐变”保留原来的薄度。"
+                "只移动顶点，不增删点和面，导出的 OBJ 顶点顺序和原文件一致。推完和相邻零件复查装配与公差，"
+                "新出现不合格的地方自动收回再查。")
+            intro.setWordWrap(True)
+            intro.setObjectName("muted")
+            v.addWidget(intro)
+            row = QtWidgets.QHBoxLayout()
+
+            def sp(val, lo, hi, step, suffix, tip, dec=2):
+                x = QtWidgets.QDoubleSpinBox()
+                x.setRange(lo, hi)
+                x.setSingleStep(step)
+                x.setDecimals(dec)
+                x.setValue(val)
+                x.setSuffix(suffix)
+                x.setToolTip(tip)
+                return x
+            self.target = sp(1.5, 0.5, 4.0, 0.1, " mm", "加厚到多少：大块布料 1.5，小件 1.2 左右")
+            self.edge = sp(1.0, 0.0, 5.0, 0.1, " mm", "离布边这么近的地方少推，布边本身保持原来的薄度")
+            self.fill = sp(70, 0, 100, 5, " %", "背面推不够时，正面往外补差额的比例；0 = 正面一点都不动", dec=0)
+            self.gap = sp(s.tol_min, 0.0, 1.0, 0.01, " mm", "增厚后和相邻零件至少留这么多单边间隙", dec=3)
+            self.front = QtWidgets.QComboBox()
+            self.up = QtWidgets.QComboBox()
+            for t, _ in self.DIRS:
+                self.front.addItem(t)
+                self.up.addItem(t)
+            self.front.setCurrentIndex(1)
+            self.up.setCurrentIndex(3)
+            self.front.setToolTip("观众所在的方向（手办正前方），用来判断哪面是正面；ZBrush 导出一般是 +Z")
+            self.up.setToolTip("手办朝上的方向；ZBrush 导出一般是 +Y")
+            self.both = QtWidgets.QCheckBox("分不清正反时两面各推一半")
+            self.both.setChecked(True)
+            for t, w in (("目标厚度", self.target), ("边缘渐变", self.edge), ("正面补差额", self.fill),
+                         ("间隙至少", self.gap), ("观众方向", self.front), ("朝上", self.up)):
+                l = QtWidgets.QLabel(t)
+                l.setObjectName("muted")
+                row.addWidget(l)
+                row.addWidget(w)
+                row.addSpacing(8)
+            row.addWidget(self.both)
+            self.run_btn = QtWidgets.QPushButton("计算并复查")
+            self.run_btn.clicked.connect(self.start)
+            row.addWidget(self.run_btn)
+            row.addStretch(1)
+            v.addLayout(row)
+            self.status = QtWidgets.QLabel(
+                f"相邻零件：{'、'.join(p.name for p in self.neighbors) or '无'}。设置好后点“计算并复查”")
+            self.status.setObjectName("hint")
+            self.status.setWordWrap(True)
+            v.addWidget(self.status)
+            self.bar = QtWidgets.QProgressBar()
+            self.bar.setTextVisible(False)
+            self.bar.setFixedHeight(6)
+            self.bar.setRange(0, 1)
+            v.addWidget(self.bar)
+            split = QtWidgets.QSplitter(Qt.Horizontal)
+            self.logbox = QtWidgets.QPlainTextEdit()
+            self.logbox.setReadOnly(True)
+            split.addWidget(self.logbox)
+            right = QtWidgets.QWidget()
+            rv = QtWidgets.QVBoxLayout(right)
+            rv.setContentsMargins(0, 0, 0, 0)
+            self.viewer = Viewer()
+            self.viewer.setMinimumSize(420, 320)
+            rv.addWidget(self.viewer, 1)
+            vr = QtWidgets.QHBoxLayout()
+            self.after = QtWidgets.QCheckBox("显示增厚后")
+            self.after.setChecked(True)
+            self.after.toggled.connect(lambda _: self.show_3d(keep=True))
+            self.other_on = QtWidgets.QCheckBox("显示相邻零件")
+            self.other_on.setChecked(True)
+            self.other_on.toggled.connect(lambda _: self.show_3d(keep=True))
+            vr.addWidget(self.after)
+            vr.addWidget(self.other_on)
+            vr.addStretch(1)
+            lg = QtWidgets.QLabel("<span style='color:#ff9a4a'>■</span> 这个零件 &nbsp;"
+                                  "<span style='color:#5b8cff'>■</span> 相邻零件")
+            lg.setObjectName("muted")
+            vr.addWidget(lg)
+            rv.addLayout(vr)
+            split.addWidget(right)
+            split.setSizes([620, 640])
+            v.addWidget(split, 1)
+            bb = QtWidgets.QHBoxLayout()
+            self.detail = QtWidgets.QLabel("")
+            self.detail.setWordWrap(True)
+            self.detail.setObjectName("muted")
+            bb.addWidget(self.detail, 1)
+            self.exp_btn = QtWidgets.QPushButton("导出增厚后的零件…")
+            self.exp_btn.setEnabled(False)
+            self.exp_btn.clicked.connect(self.export)
+            close = QtWidgets.QPushButton("关闭")
+            close.clicked.connect(self.reject)
+            bb.addWidget(self.exp_btn)
+            bb.addWidget(close)
+            v.addLayout(bb)
+            QtCore.QTimer.singleShot(0, lambda: self.show_3d(keep=False))
+            if auto:
+                QtCore.QTimer.singleShot(50, self.start)
+
+        def settings_obj(self):
+            import pegcheck_thicken as tk
+            return tk.ThickenSettings(target=self.target.value(), edge_width=self.edge.value(),
+                                      front_fill=self.fill.value() / 100.0, min_gap=self.gap.value(),
+                                      unsure_both=self.both.isChecked(),
+                                      view_front=self.DIRS[self.front.currentIndex()][1],
+                                      view_up=self.DIRS[self.up.currentIndex()][1])
+
+        def start(self):
+            if self.job is not None:
+                return
+            self.res = None
+            self.logbox.clear()
+            self.exp_btn.setEnabled(False)
+            self.run_btn.setEnabled(False)
+            self.bar.setRange(0, 0)
+            self.status.setText("正在增厚并复查…（几十万面的零件要一两分钟，上百万面要几分钟）")
+            self.job = ThickJob(self.part, self.neighbors, self.s, self.settings_obj(), self)
+            self.job.log.connect(self.logbox.appendPlainText)
+            self.job.finished.connect(self._done)
+            self.job.start()
+
+        def _done(self):
+            job, self.job = self.job, None
+            self.run_btn.setEnabled(True)
+            self.bar.setRange(0, 1)
+            self.bar.setValue(1)
+            if job.error:
+                self.status.setText("没法增厚")
+                self.logbox.appendPlainText(job.error)
+                self.detail.setText(f"<span style='color:{C['bad']}'>出错：</span>{job.error.strip().splitlines()[-1]}")
+                self._auto_finish()
+                return
+            import pegcheck_thicken as tk
+            res = self.res = job.result
+            self.exp_btn.setEnabled(True)
+            ok = not res.problems or all(p.startswith("体检：体积变化") for p in res.problems)
+            self.exp_btn.setText("导出增厚后的零件…" if ok else "导出增厚后的零件（复查有问题）…")
+            txt = tk.summary_html(res, C)
+            self.detail.setText(txt)
+            self.status.setText("复查没有新增问题，可以导出" if ok else "复查有问题（见下方），导出前请确认")
+            self.show_3d(keep=False)
+            self._auto_finish()
+
+        def show_3d(self, keep=False):
+            m = self.part.mesh
+            if self.after.isChecked() and self.res is not None:
+                m = self.res.new_mesh
+            lo, hi = self.part.mesh.bounds
+            meshes = [(m.vertices, m.faces, (1.0, 0.60, 0.29, 1.0), False)]
+            if self.other_on.isChecked():
+                for nb in self.neighbors:
+                    c = nb.mesh.triangles_center
+                    sel = np.all((c >= lo - 3) & (c <= hi + 3), axis=1)
+                    meshes.append((nb.mesh.vertices, nb.mesh.faces[sel], (0.36, 0.55, 1.0, 0.25), True))
+            self.viewer.show_scene(meshes, ("thick", self.after.isChecked(), self.other_on.isChecked(), id(self.res)),
+                                   keep_view=keep)
+
+        def export(self, folder=None):
+            res = self.res
+            if res is None:
+                return
+            serious = [p for p in res.problems if not p.startswith("体检：体积变化")]
+            if serious and not folder:
+                r = QtWidgets.QMessageBox.question(self, APP_TITLE, "复查有问题：\n" + "\n".join(serious) + "\n\n仍然导出吗？")
+                if r != QtWidgets.QMessageBox.Yes:
+                    return
+            if not folder:
+                start = os.path.join(os.path.dirname(self.part.source or ""), "布料增厚输出")
+                folder = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出文件夹（不会覆盖原件）", start)
+                if not folder:
+                    return
+            import pegcheck_thicken as tk
+            try:
+                files = tk.export(res, folder, self.s)
+            except Exception as e:
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, f"导出失败：{e}")
+                return
+            self.status.setText(f"已导出到 {folder}")
+            self.logbox.appendPlainText("已导出：\n  " + "\n  ".join(files))
+            return files
+
+        def _auto_finish(self):
+            """开发自检：PEGCHECK_AUTOTHICK=输出文件夹 —— 算完导出、截图、退出"""
+            if not self.auto:
+                return
+
+            def go():
+                os.makedirs(self.auto, exist_ok=True)
+                lines = []
+                if self.res is not None:
+                    import pegcheck_thicken as tk
+                    lines.append(tk.report_text(self.res))
+                    lines += ["EXPORT\t" + f for f in (self.export(self.auto) or [])]
+                lines.append("AUTOTHICK DONE")
+                QtCore.QTimer.singleShot(2500, lambda: finish(lines))
+
+            def finish(lines):
+                self.grab().save(os.path.join(self.auto, "thick_dialog.png"))
+                with open(os.path.join(self.auto, "autothick.txt"), "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines + self.logbox.toPlainText().splitlines()))
+                QtWidgets.QApplication.quit()
+            QtCore.QTimer.singleShot(300, go)
+
     # ------------------------------------------------------------- 主窗口
     class Main(QtWidgets.QMainWindow):
         def __init__(self):
@@ -1486,6 +1728,11 @@ def main():
             self.tol_btn.clicked.connect(self.open_tol)
             self.tol_btn.hide()
             vb.addWidget(self.tol_btn)
+            self.thick_btn = QtWidgets.QPushButton("布料增厚…")
+            self.thick_btn.setToolTip("把这个零件薄于目标厚度的布料加厚：先推背面，推不够再补正面，推完复查装配")
+            self.thick_btn.clicked.connect(self.open_thick)
+            self.thick_btn.hide()
+            vb.addWidget(self.thick_btn)
             reset = QtWidgets.QPushButton("重置视角")
             reset.setObjectName("link")
             reset.clicked.connect(self._reset_view)
@@ -1790,6 +2037,14 @@ def main():
                     self.tol_target = (pr, pr.regions[hits[0][1]])
                     self._autotol = self.open_tol(auto=os.environ["PEGCHECK_AUTOTOL"])
                     return
+            if os.environ.get("PEGCHECK_AUTOTHICK"):   # 开发自检：对薄壁面积最大（或指定名字）的零件做布料增厚
+                name = os.environ.get("PEGCHECK_THICK_PART")
+                cand = [(hi, h) for hi, h in enumerate(self.healths) if not name or h.name == name]
+                cand.sort(key=lambda t: -sum(i.area for i in t[1].issues if i.kind == "薄壁"))
+                if cand:
+                    self.thick_target = cand[0][1]
+                    self._autothick = self.open_thick(auto=os.environ["PEGCHECK_AUTOTHICK"])
+                    return
             want = os.environ.get("PEGCHECK_SELECT")
             if want:  # 开发自检：截图前选中第一条指定类型的结果（例如 孔壁过薄）
                 hit = next(((pi, ri) for pi, pr in enumerate(self.results)
@@ -1929,6 +2184,8 @@ def main():
                 self.tol_target = None
                 _, hi, ii = data
                 h = self.healths[hi]
+                self.thick_target = h if ii is None or h.issues[ii].kind == "薄壁" else None
+                self.thick_btn.setVisible(self.thick_target is not None)
                 self.viewer.show_health(h, self.settings)
                 if ii is None:
                     self.detail.setHtml(self._health_html(h))
@@ -1943,6 +2200,8 @@ def main():
                 return
             pi, ri = data
             pr = self.results[pi]
+            self.thick_target = None
+            self.thick_btn.hide()
             self.viewer.show_pair(pr, self.settings)
             self.viewer.clear_marks()
             self.fix_target = pr if ri is not None and pr.regions[ri].kind == "倒扣" else None
@@ -2119,6 +2378,17 @@ def main():
             if tg is None:
                 return
             dlg = TolDialog(self, tg[0], self.settings, region=tg[1], auto=auto)
+            if auto:
+                dlg.show()
+                return dlg
+            dlg.exec()
+
+        # ---------------- 布料增厚
+        def open_thick(self, auto=None):
+            h = getattr(self, "thick_target", None)
+            if h is None:
+                return
+            dlg = ThickDialog(self, h.part, self.parts, self.settings, auto=auto)
             if auto:
                 dlg.show()
                 return dlg
