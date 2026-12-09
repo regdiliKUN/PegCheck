@@ -71,4 +71,4 @@ python -m PyInstaller PegCheck.spec
 
 ## 许可
 
-MIT
+AGPL-3.0
