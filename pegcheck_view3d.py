@@ -10,6 +10,8 @@ from PySide6 import QtCore, QtGui, QtOpenGL, QtWidgets
 from pyqtgraph.opengl.GLViewWidget import GLViewMixin
 
 
+_SHARE_CTX = None   # 第一个离屏 GL 环境，后建的都和它共享资源
+
 class OffscreenGLView(GLViewMixin, QtWidgets.QWidget):
     def __init__(self, parent=None):
         self._ctx = None
@@ -64,6 +66,11 @@ class OffscreenGLView(GLViewMixin, QtWidgets.QWidget):
         fmt.setDepthBufferSize(24)
         ctx = QtGui.QOpenGLContext()
         ctx.setFormat(fmt)
+        # 所有离屏视图共享同一组 GL 资源：pyqtgraph 的着色器程序全局只编译一次，
+        # 不共享的话第二个窗口（各种对话框里的 3D）用到别的环境的程序编号，会报 GLError 1281、画面全黑
+        global _SHARE_CTX
+        if _SHARE_CTX is not None:
+            ctx.setShareContext(_SHARE_CTX)
         if not ctx.create():
             self.error = "无法创建 OpenGL 环境"
             return False
@@ -74,6 +81,8 @@ class OffscreenGLView(GLViewMixin, QtWidgets.QWidget):
             self.error = "无法创建离屏绘制表面"
             return False
         self._ctx, self._surf = ctx, surf
+        if _SHARE_CTX is None:
+            _SHARE_CTX = ctx            # 模块级强引用，窗口关掉也不释放，后面的环境一直能挂上来
         self.initializeGL()
         return True
 
