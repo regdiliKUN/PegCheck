@@ -14,6 +14,7 @@
 只移动顶点，不增删点和面：导出的 OBJ 顶点顺序和原文件一致，可以在 ZBrush 里按同拓扑导回。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T
 
 import math
 import time
@@ -229,10 +230,10 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
     def lap(msg):
         now = time.time(); log(f"   [{now - _t[0]:.1f}s] {msg}"); _t[0] = now
     # 1. 厚度
-    log("量厚度…")
+    log(_T('量厚度…'))
     t0 = health.thickness_at(V0, N0, V0, N0, T * 1.6, h, tree=tree)
     thin = np.isfinite(t0) & (t0 < T)
-    lap(f"薄于 {T} mm 的顶点 {thin.sum():,} / {n:,}")
+    lap(_T('薄于 {T} mm 的顶点 {0:,} / {n:,}').format(thin.sum(), T=T, n=n))
 
     # 2. 正反面
     va = np.zeros(n)
@@ -249,7 +250,7 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
         role[thin & fr] = 1
         role[thin & ~fr] = 2
     else:
-        log(f"判断正反面（{ts.n_views} 个方向的可见度，含 {len(neighbors)} 个相邻零件做遮挡）…")
+        log(_T('判断正反面（{ts_n_views} 个方向的可见度，含 {0} 个相邻零件做遮挡）…').format(len(neighbors), ts_n_views=ts.n_views))
         px = max(2.0 * h, 0.08)
         occ = [_occluder_points(m, px * 0.7)] + [_occluder_points(nb.mesh, px * 0.7) for nb in neighbors]
         vis_raw = visibility(V0, N0, occ, ts.n_views, px,
@@ -282,11 +283,11 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
         ro = np.where(pair, role[np.maximum(opp, 0)], 0)
         clash = pair & (role == ro) & (role != 3)
         role[clash] = 3
-        lap(f"薄区分成 {nlab} 片判定；对点冲突 {clash.sum():,} 个改为分不清")
+        lap(_T('薄区分成 {nlab} 片判定；对点冲突 {0:,} 个改为分不清').format(clash.sum(), nlab=nlab))
     back = role == 2
     front = role == 1
-    lap(f"正面 {front.sum():,}，背面 {back.sum():,}，分不清 {(role == 3).sum():,}"
-        + ("（分不清的两面各推一半）" if ts.unsure_both else "（分不清的不动）"))
+    lap(_T('正面 {0:,}，背面 {1:,}，分不清 {2:,}').format(front.sum(), back.sum(), (role == 3).sum())
+        + (_T('（分不清的两面各推一半）') if ts.unsure_both else _T('（分不清的不动）')))
 
     # 3. 第一轮：背面补足差额；分不清正反面的两面各补一半
     unsure = role == 3
@@ -295,12 +296,12 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
     if ts.unsure_both:
         wantA[unsure] = np.clip((T - t0[unsure]) / 2, 0, ts.max_push)
     movA = back | (unsure & ts.unsure_both)
-    log(f"第一轮：推背面{'，分不清的两面各推一半' if ts.unsure_both else ''}…")
+    log(_T('第一轮：推背面{0}…').format(_T('，分不清的两面各推一半') if ts.unsure_both else ''))
     VA, dA, limA = _push(m, V0, N0, wantA, movA, neighbors, ts, gap, h, log)
     mA = trimesh.Trimesh(VA, m.faces, process=False)
     NA = np.asarray(core._angle_vertex_normals(mA))
     tA = health.thickness_at(VA, NA, VA, NA, T * 1.6, h)
-    lap(f"第一轮完：推动 {(dA > 1e-4).sum():,} 个点，最多 {dA.max():.2f} mm")
+    lap(_T('第一轮完：推动 {0:,} 个点，最多 {1:.2f} mm').format((dA > 1e-4).sum(), dA.max()))
 
     # 4. 第二轮：背面推不够的地方，正面往外补差额的 front_fill（默认 70%）
     V1, d_tot, limited = VA, dA.copy(), limA.copy()
@@ -314,15 +315,15 @@ def thicken(part: core.Part, neighbors: list, s: core.Settings, ts: ThickenSetti
         wantB[candB & front] = np.clip(defi[candB & front] * ts.front_fill, 0, ts.max_push)
         wantB[candB & unsure] = np.clip(defi[candB & unsure] * ts.front_fill / 2, 0, ts.max_push)
         if candB.any():
-            log(f"第二轮：{candB.sum():,} 个点背面推不够，正面往外补 {ts.front_fill:.0%}…")
+            log(_T('第二轮：{0:,} 个点背面推不够，正面往外补 {ts_front_fill:.0%}…').format(candB.sum(), ts_front_fill=ts.front_fill))
             VB, dB, limB = _push(mA, VA, NA, wantB, candB, neighbors, ts, gap, h, log, dilate=False)
             V1 = VB
             d_tot = d_tot + dB
             limited |= limB
             front_pushed = dB > 1e-4
-            lap(f"第二轮完：正面推动 {front_pushed.sum():,} 个点，最多 {dB.max():.2f} mm")
+            lap(_T('第二轮完：正面推动 {0:,} 个点，最多 {1:.2f} mm').format(front_pushed.sum(), dB.max()))
         else:
-            log("第二轮：背面都推够了，正面不动")
+            log(_T('第二轮：背面都推够了，正面不动'))
 
     new = trimesh.Trimesh(V1, m.faces, process=False)
     N1 = np.asarray(core._angle_vertex_normals(new))
@@ -445,7 +446,7 @@ def _push(m, Vb, Nb, want, movable, neighbors, ts, gap, h, log, dilate=True):
         d[hit] = np.maximum(0.0, d[hit] - need[hit])
         limited[hit] = True
         d = _slope_limit(d, m, ts.slope)
-        log(f"   碰撞第 {it + 1} 轮：{hit.sum():,} 个点退回")
+        log(_T('   碰撞第 {0} 轮：{1:,} 个点退回').format(it + 1, hit.sum()))
 
     # 推完反而变薄的退回
     Nn = np.asarray(m.vertex_normals)
@@ -464,7 +465,7 @@ def _push(m, Vb, Nb, want, movable, neighbors, ts, gap, h, log, dilate=True):
         d[ring] = 0.0
         limited[ring] = True
         d = _slope_limit(d, m, ts.slope)
-        log(f"   {worse.sum():,} 个点推完反而变薄，连同周围退回")
+        log(_T('   {0:,} 个点推完反而变薄，连同周围退回').format(worse.sum()))
     return apply(d), d, limited & (d < want_f - 0.05)
 
 
@@ -498,11 +499,10 @@ def verify(res: ThickenResult, neighbors, s: core.Settings, log=print, before_ca
     h1 = health.check_part(p1, s, orig=p0, log=lambda *_: None)
     for i in h1.issues:
         if i.is_new or i.kind in ("新增环", "体积变化"):
-            res.problems.append(f"体检：{i.kind} {i.verdict}")
+            res.problems.append(_T('体检：{i_kind} {i_verdict}').format(i_kind=_T(i.kind), i_verdict=i.verdict))
     if h1.compare:
         c = h1.compare
-        res.notes.append(f"体积 {c['vol0']:.1f} → {c['vol1']:.1f} mm³（{c['dvol']:+.2f}%），改动面积 {c['changed_area']:.1f} mm²，"
-                         f"最大位移 {c['max_move']:.2f} mm，环 {c['genus0']} → {c['genus1']}")
+        res.notes.append(_T('体积 {0:.1f} → {1:.1f} mm³（{2:+.2f}%），改动面积 {3:.1f} mm²，最大位移 {4:.2f} mm，环 {5} → {6}').format(c['vol0'], c['vol1'], c['dvol'], c['changed_area'], c['max_move'], c['genus0'], c['genus1']))
     s2 = core.Settings(**{**s.__dict__, "workers": 1})
     before_cache = {} if before_cache is None else before_cache
     found = []
@@ -514,11 +514,11 @@ def verify(res: ThickenResult, neighbors, s: core.Settings, log=print, before_ca
         nb_new = _new_bads(before, after, s.unit_scale)
         b0, b1 = len(_bad_regions(before)), len(_bad_regions(after))
         if nb_new:
-            res.problems.append(f"和 {nb.name}：新增不合格 {len(nb_new)} 项：" +
-                                "；".join(f"{x.kind} {x.verdict}" for x in nb_new[:3]))
+            res.problems.append(_T('和 {nb_name}：新增不合格 {0} 项：').format(len(nb_new), nb_name=nb.name) +
+                                _T('；').join(f"{_T(x.kind)} {x.verdict}" for x in nb_new[:3]))
         else:
-            res.notes.append(f"和 {nb.name}：没有新增不合格项（改前 {b0} 项 / 改后 {b1} 项）")
-        log(f"   复查 {nb.name}：不合格 {b0} → {b1}，新增 {len(nb_new)}")
+            res.notes.append(_T('和 {nb_name}：没有新增不合格项（改前 {b0} 项 / 改后 {b1} 项）').format(nb_name=nb.name, b0=b0, b1=b1))
+        log(_T('   复查 {nb_name}：不合格 {b0} → {b1}，新增 {0}').format(len(nb_new), nb_name=nb.name, b0=b0, b1=b1))
         found += [(nb, x) for x in nb_new]
     res.health = h1
     return found
@@ -530,11 +530,11 @@ def thicken_checked(part, neighbors, s, ts, log=print, rounds=3):
     V0 = np.asarray(part.mesh.vertices, float)
     cache = {}
     for r in range(rounds + 1):
-        log(f"复查第 {r + 1} 次…")
+        log(_T('复查第 {0} 次…').format(r + 1))
         bad = verify(res, neighbors, s, log=log, before_cache=cache)
         if not bad or r == rounds:
             if bad:
-                res.problems.append(f"自动修改 {rounds} 轮后仍有 {len(bad)} 项新增不合格，请人工处理")
+                res.problems.append(_T('自动修改 {rounds} 轮后仍有 {0} 项新增不合格，请人工处理').format(len(bad), rounds=rounds))
             break
         # 在每个新问题中心附近把位移按距离渐变收回（R 内全收回，2R 外不动）
         V1 = np.asarray(res.new_mesh.vertices, float)
@@ -546,7 +546,7 @@ def thicken_checked(part, neighbors, s, ts, log=print, rounds=3):
         f = x * x * (3 - 2 * x)
         res.new_mesh = trimesh.Trimesh(V0 + D * f[:, None], part.mesh.faces, process=False)
         res.limited |= (f < 1) & (np.linalg.norm(D, axis=1) > 1e-4)
-        log(f"   {len(bad)} 处新问题，周围 {R:.1f} mm 内收回位移后再查")
+        log(_T('   {0} 处新问题，周围 {R:.1f} mm 内收回位移后再查').format(len(bad), R=R))
     V1 = np.asarray(res.new_mesh.vertices)
     N1 = np.asarray(core._angle_vertex_normals(res.new_mesh))
     h = float(np.median(part.mesh.edges_unique_length))
@@ -609,20 +609,18 @@ def write_obj_same_order(src_obj, mesh_vertices, out_path, unit_scale=1.0):
 # --------------------------------------------------------------------------- #
 def summary_lines(res: ThickenResult):
     st = res.stats
-    ln = [f"目标厚度以下的面积 {st['thin_before']:.1f} → {st['thin_after']:.1f} mm²；"
-          f"正面 {st['front_area']:.1f}、背面 {st['back_area']:.1f}、分不清 {st['unsure_area']:.1f} mm²",
-          f"推动 {st['moved_verts']:,} 个顶点，最多 {st['max_push']:.2f} mm；"
-          f"正面往外补了 {st['front_moved_area']:.1f} mm²（最多 {st['front_moved_max']:.2f} mm）",
-          f"推完仍不够厚 {st['short_area']:.1f} mm²（顶到相邻零件 / 翻面 / 布边渐变区）"]
+    ln = [_T('目标厚度以下的面积 {0:.1f} → {1:.1f} mm²；正面 {2:.1f}、背面 {3:.1f}、分不清 {4:.1f} mm²').format(st['thin_before'], st['thin_after'], st['front_area'], st['back_area'], st['unsure_area']),
+          _T('推动 {0:,} 个顶点，最多 {1:.2f} mm；正面往外补了 {2:.1f} mm²（最多 {3:.2f} mm）').format(st['moved_verts'], st['max_push'], st['front_moved_area'], st['front_moved_max']),
+          _T('推完仍不够厚 {0:.1f} mm²（顶到相邻零件 / 翻面 / 布边渐变区）').format(st['short_area'])]
     return ln
 
 
 def summary_html(res: ThickenResult, C):
     txt = "<br>".join(summary_lines(res))
     if res.problems:
-        txt += f"<br><span style='color:{C['bad']}'>问题：</span>" + "；".join(res.problems)
+        txt += _T("<br><span style='color:{0}'>问题：</span>").format(C['bad']) + _T('；').join(res.problems)
     if res.notes:
-        txt += "<br>备注：" + "；".join(res.notes)
+        txt += _T('<br>备注：') + _T('；').join(res.notes)
     return txt
 
 
@@ -637,7 +635,7 @@ def export(res: ThickenResult, folder, s: core.Settings):
     import os
     os.makedirs(folder, exist_ok=True)
     base = res.part.name.replace("/", "_").replace("#", "_")
-    out = os.path.join(folder, f"{base}_增厚.obj")
+    out = os.path.join(folder, _T('{base}_增厚.obj').format(base=base))
     src = res.part.source or ""
     if src.lower().endswith(".obj") and os.path.exists(src) and \
             write_obj_same_order(src, res.new_mesh.vertices, out, s.unit_scale):

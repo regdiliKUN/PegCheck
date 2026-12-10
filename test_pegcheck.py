@@ -7,10 +7,13 @@
 import os
 import sys
 
+os.environ.setdefault("PEGCHECK_LANG", "zh")   # 用例按中文结论文字判断
+
 import numpy as np
 import trimesh
 
 import pegcheck_core as c
+from pegcheck_i18n import zh
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILS = []
@@ -40,8 +43,8 @@ def test_samples():
     by_gap = sorted(pegs, key=lambda r: r.gap_mean)
     ok, tight, loose = by_gap[1], by_gap[0], by_gap[2]
     check(abs(ok.gap_mean - 0.15) < 0.01 and ok.level == "ok", f"Ø4 桩单边 0.15 判合适（{ok.gap_mean:.3f} {ok.verdict}）")
-    check("干涉" in tight.verdict and abs(tight.ecc - 0.10) < 0.02, f"偏心孔判干涉+偏心 0.10（{tight.verdict}）")
-    check(abs(loose.gap_mean - 0.30) < 0.01 and "过松" in loose.verdict, f"方桩 0.30 判过松（{loose.verdict}）")
+    check("干涉" in zh(tight.verdict) and abs(tight.ecc - 0.10) < 0.02, f"偏心孔判干涉+偏心 0.10（{tight.verdict}）")
+    check(abs(loose.gap_mean - 0.30) < 0.01 and "过松" in zh(loose.verdict), f"方桩 0.30 判过松（{loose.verdict}）")
     check(all(r.end_gap is not None and abs(r.end_gap - 0.6) < 0.02 for r in pegs), "端部间隙都是 0.6")
     flat = [r for r in res[0].regions if r.kind == "贴合面" and r.level == "bad"]
     check(not flat, "平整贴合面不报不合格")
@@ -204,7 +207,7 @@ def test_fix():
         return
     n = best.normal
     check(abs(abs(n[2]) - 1) < 0.02, f"切面水平（法向 {np.round(n, 3)}）")
-    check("可直线装入" in best.undercut, f"复验：可直线装入（{best.undercut}）")
+    check("可直线装入" in zh(best.undercut), f"复验：可直线装入（{best.undercut}）")
     check(best.wall_a is None and best.wall_b is None, "复验：没有新出现的薄壁")
     va0, va1 = best.vol_a
     vb0, vb1 = best.vol_b
@@ -225,7 +228,7 @@ def test_fix():
     res = c.check_all(c.load_parts(fs, s, log=lambda m: None), s, log=lambda m: None)
     msgs = []
     fix = fx.plan(res[0], s, log=msgs.append)
-    check(fix.best is None and any("卡在桩本身" in m for m in msgs),
+    check(fix.best is None and any("卡在桩本身" in zh(m) for m in msgs),
           f"带头的桩：不给合格方案，诊断为倒扣卡在桩上（{[p.status for p in fix.plans if p.checked]}）")
 
 
@@ -290,7 +293,7 @@ def test_gpu():
             os.environ.pop("PEGCHECK_GPU_CRASHTEST", None)
             g.TIMEOUT = old
         why = g.status()
-        check(r is None and np.array_equal(after, ref) and not g.enabled() and g.mode() == "自动" and "未使用" in why,
+        check(r is None and np.array_equal(after, ref) and not g.enabled() and g.mode() == "自动" and "未使用" in zh(why),
               f"模拟显卡{'崩溃' if how == 'crash' else '卡死'}：主程序没事，改用 CPU（{why}）")
     g.reset()
 
@@ -311,10 +314,10 @@ def test_lan_review():
         return R.get((a, b, reg)) or R.get((b, a, reg))
     for a, b in [("S22", "S21"), ("S20", "S22")]:
         zs = [r for pr in res if {pr.a.name, pr.b.name} == {a, b} for r in pr.pegs]
-        check(zs and all("零间隙" in r.verdict for r in zs), f"{a}↔{b} 的方桩都判零间隙")
+        check(zs and all("零间隙" in zh(r.verdict) for r in zs), f"{a}↔{b} 的方桩都判零间隙")
     for a, b in [("S09", "S05"), ("S09", "S07")]:
         r = find(a, b, "桩位1")
-        check(r is not None and "零间隙" in r.verdict, f"{a}↔{b} 桩位1 判零间隙（{r and r.verdict}）")
+        check(r is not None and "零间隙" in zh(r.verdict), f"{a}↔{b} 桩位1 判零间隙（{r and r.verdict}）")
     r = find("S11_LeftSleeve", "S13_Cat", "其他接近区域1")
     check(r is not None and r.level == "bad", "袖口插进猫：确认干涉")
     for a, b in [("S18", "S15"), ("S15", "Lan_22_SubTools_Final")]:
@@ -388,7 +391,7 @@ def test_thicken():
     check(gap >= 0.095, f"背面推不够：和身体仍留出间隙（{gap:.3f} ≥ 0.1）")
     fr = (V1[top & R, 2] - V0[top & R, 2]).mean()
     check(abs(fr - 0.52 * 0.7) < 0.05, f"背面推不够：正面补差额的 70%（外扩 {fr:.3f}，期望≈0.36）")
-    check(not any(not p.startswith("体检：体积变化") for p in res.problems), f"复查没有新增问题 {res.problems}")
+    check(not any(not zh(p).startswith("体检：体积变化") for p in res.problems), f"复查没有新增问题 {res.problems}")
     check(len(res.new_mesh.vertices) == len(pl.vertices) and np.array_equal(res.new_mesh.faces, pl.faces),
           "只移动顶点，拓扑不变")
     # B：悬空板，从侧面看，两面一样容易看到 → 两面各推一半

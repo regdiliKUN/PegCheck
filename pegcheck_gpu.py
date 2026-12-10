@@ -10,6 +10,7 @@
 
 对外只有：set_mode("自动"/"关")、available()、status()、以及各个加速函数（失败返回 None，调用方回落 CPU）。
 """
+from pegcheck_i18n import _T
 import os
 import sys
 import threading
@@ -45,17 +46,17 @@ def enabled():
 def status():
     """给界面 / 日志看的一句话。"""
     if _state["mode"] == "关" or os.environ.get("PEGCHECK_GPU", "").lower() == "off":
-        return "GPU 加速：关"
+        return _T('GPU 加速：关')
     if _disabled:
-        return f"GPU 加速：未使用（{_disabled}），已改用 CPU"
+        return _T('GPU 加速：未使用（{_disabled}），已改用 CPU').format(_disabled=_disabled)
     if _server is not None and _server.info:
-        return f"GPU 加速：{_server.info}"
-    return "GPU 加速：自动（用到时启动）"
+        return _T('GPU 加速：{_server_info}').format(_server_info=_server.info)
+    return _T('GPU 加速：自动（用到时启动）')
 
 
 def _disable(why):
     global _disabled, _server
-    _disabled = why or "GPU 出错"
+    _disabled = why or _T('GPU 出错')
     s, _server = _server, None
     if s is not None:
         s.kill()
@@ -182,14 +183,14 @@ class _Server:
         self.info = ""
         if not self.conn.poll(30):
             self.kill()
-            raise RuntimeError("显卡初始化超时")
+            raise RuntimeError(_T('显卡初始化超时'))
         try:
             ok, info = self.conn.recv()
         except EOFError:
             self.proc.join(3)                      # 先等进程真正退出，才拿得到退出码
             code = self.proc.exitcode
             self.kill()
-            raise RuntimeError(f"显卡驱动初始化时出错（代码 {(code or 0) & 0xffffffff:#x}）")
+            raise RuntimeError(_T('显卡驱动初始化时出错（代码 {0:#x}）').format((code or 0) & 0xffffffff))
         if not ok:
             self.kill()
             raise RuntimeError(info)
@@ -204,12 +205,11 @@ class _Server:
                     if not self.proc.is_alive():
                         break
                     if time.time() - t0 > timeout:
-                        raise RuntimeError("显卡计算超时（驱动可能卡住）")
+                        raise RuntimeError(_T('显卡计算超时（驱动可能卡住）'))
                 ok, out = self.conn.recv()
             except (EOFError, OSError):
                 self.proc.join(3)
-                raise RuntimeError(f"显卡计算进程意外退出（代码 {(self.proc.exitcode or 0) & 0xffffffff:#x}，"
-                                   f"多半是显卡驱动出错）")
+                raise RuntimeError(_T('显卡计算进程意外退出（代码 {0:#x}，多半是显卡驱动出错）').format((self.proc.exitcode or 0) & 0xffffffff))
         if not ok:
             if out == _MISSING:
                 raise _Missing()
@@ -251,15 +251,15 @@ class _GL:
         self.ctx = QtGui.QOpenGLContext()
         self.ctx.setFormat(fmt)
         if not self.ctx.create():
-            raise RuntimeError("无法创建 OpenGL 上下文")
+            raise RuntimeError(_T('无法创建 OpenGL 上下文'))
         f = self.ctx.format()
         if (f.majorVersion(), f.minorVersion()) < (4, 3):
-            raise RuntimeError(f"显卡只支持 OpenGL {f.majorVersion()}.{f.minorVersion()}（需要 4.3）")
+            raise RuntimeError(_T('显卡只支持 OpenGL {0}.{1}（需要 4.3）').format(f.majorVersion(), f.minorVersion()))
         self.surf = QtGui.QOffscreenSurface()
         self.surf.setFormat(f)
         self.surf.create()
         if not self.ctx.makeCurrent(self.surf):
-            raise RuntimeError("无法激活 OpenGL 上下文")
+            raise RuntimeError(_T('无法激活 OpenGL 上下文'))
         from OpenGL import GL
         self.GL = GL
         self.renderer = GL.glGetString(GL.GL_RENDERER).decode("utf-8", "replace").strip()
@@ -276,12 +276,12 @@ class _GL:
             GL.glShaderSource(sh, src)
             GL.glCompileShader(sh)
             if not GL.glGetShaderiv(sh, GL.GL_COMPILE_STATUS):
-                raise RuntimeError("着色器编译失败：" + GL.glGetShaderInfoLog(sh).decode("utf-8", "replace")[:300])
+                raise RuntimeError(_T('着色器编译失败：') + GL.glGetShaderInfoLog(sh).decode("utf-8", "replace")[:300])
             p = GL.glCreateProgram()
             GL.glAttachShader(p, sh)
             GL.glLinkProgram(p)
             if not GL.glGetProgramiv(p, GL.GL_LINK_STATUS):
-                raise RuntimeError("着色器链接失败：" + GL.glGetProgramInfoLog(p).decode("utf-8", "replace")[:300])
+                raise RuntimeError(_T('着色器链接失败：') + GL.glGetProgramInfoLog(p).decode("utf-8", "replace")[:300])
             self.progs[name] = p
         return p
 
@@ -363,7 +363,7 @@ def _child_main(conn, frac):
         import pegcheck_gpu_kernels as K
         gl = _GL(frac)
         K.selftest(gl)
-        conn.send((True, f"{gl.renderer}（OpenGL compute）"))
+        conn.send((True, _T('{gl_renderer}（OpenGL compute）').format(gl_renderer=gl.renderer)))
     except Exception as e:
         try:
             conn.send((False, f"{type(e).__name__}: {e}"[:300]))

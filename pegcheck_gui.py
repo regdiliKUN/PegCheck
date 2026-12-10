@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """手办桩位公差检测 PegCheck - 图形界面（Qt，深色主题）"""
+from pegcheck_i18n import _T
 import os
 import sys
 import traceback
@@ -12,9 +13,10 @@ import numpy as np
 
 import pegcheck_core as core
 import pegcheck_health as health
+import pegcheck_i18n as i18n
 
 APP_NAME = "PegCheck"
-APP_TITLE = "手办桩位公差检测"
+APP_TITLE = _T('手办桩位公差检测')
 
 # ----------------------------------------------------------------- 配色
 C = dict(
@@ -23,18 +25,18 @@ C = dict(
     accent="#3fb6e8", accent2="#ff9a4a",
     bad="#f2555a", warn="#f5a524", ok="#3ccf7a", info="#7d8590",
 )
-LEVEL_TEXT = {"bad": "不合格", "warn": "需注意", "ok": "合适", "info": "参考"}
+LEVEL_TEXT = {"bad": _T('不合格'), "warn": _T('需注意'), "ok": _T('合适'), "info": _T('参考')}
 PRESETS = [
-    ("光固化树脂", 0.10, 0.20),
-    ("光固化 · 紧配合", 0.05, 0.10),
-    ("FDM 熔融沉积", 0.20, 0.35),
-    ("自定义", None, None),
+    (_T('光固化树脂'), 0.10, 0.20),
+    (_T('光固化 · 紧配合'), 0.05, 0.10),
+    (_T('FDM 熔融沉积'), 0.20, 0.35),
+    (_T('自定义'), None, None),
 ]
-UNITS = [("毫米 mm", 1.0), ("厘米 cm", 10.0), ("米 m", 1000.0),
-         ("英寸 inch", 25.4), ("自定义", None)]
+UNITS = [(_T('毫米 mm'), 1.0), (_T('厘米 cm'), 10.0), (_T('米 m'), 1000.0),
+         (_T('英寸 inch'), 25.4), (_T('自定义'), None)]
 
 QSS = f"""
-* {{ font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"; font-size: 13px; color: {C['text']}; }}
+* {{ font-family: {i18n.ui_font_family()}; font-size: 13px; color: {C['text']}; }}
 QMainWindow, QWidget#root {{ background: {C['bg']}; }}
 QWidget#side {{ background: {C['side']}; border-right: 1px solid {C['border']}; }}
 QLabel#appName {{ font-size: 18px; font-weight: 700; }}
@@ -85,7 +87,7 @@ QTreeView::branch {{ background: transparent; }}
 QProgressBar {{ background: {C['card']}; border: none; border-radius: 3px; height: 6px; }}
 QProgressBar::chunk {{ background: {C['accent']}; border-radius: 3px; }}
 QPlainTextEdit {{ background: #101216; border: 1px solid {C['border']}; border-radius: 8px;
-                 font-family: Consolas, "Microsoft YaHei UI"; font-size: 12px; color: #b9c0c8; }}
+                 font-family: Consolas, {i18n.ui_font_family()}; font-size: 12px; color: #b9c0c8; }}
 QSplitter::handle {{ background: {C['bg']}; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: #3a414c; border-radius: 4px; min-height: 30px; }}
@@ -112,56 +114,47 @@ def advice(r, s: core.Settings):
     tips = []
     if r.kind == "倒扣":
         d, depth = r.feats["insert"], r.feats["depth"]
-        tips.append("两个零件在装好的位置也许间隙正常，但没有任何一个直线方向能把它们装上或拔开"
-                    "（例如桩头比孔口大、有勾住的边）。紫色是挡住的地方。")
-        tips.append(f"把 {r.feats['mover']} 装上去时，挡得最少的插入方向是 ({d[0]:.2f}, {d[1]:.2f}, {d[2]:.2f})，沿它还需要削掉约 "
-                    f"{depth:.2f} mm{'以上' if depth >= 5 else ''}。可以削小桩头 / 扩大孔口，或改分件。")
-        tips.append("只按直线装入判断；能斜着转进去、软胶能掰进去的结构也会列在这里，请自行确认。"
-                    "想看具体撞在哪一步，可以用“装配路径回放”：移动件和方向照上面填。")
-        tips.append("可以点下面的“自动切分修复…”：按接缝拟合平面重新切分两件（不是普通布尔），"
-                    "给出几个候选切面并复验能否直线装入、壁厚、桩有没有穿出。")
+        tips.append(_T('两个零件在装好的位置也许间隙正常，但没有任何一个直线方向能把它们装上或拔开（例如桩头比孔口大、有勾住的边）。紫色是挡住的地方。'))
+        tips.append(_T('把 {0} 装上去时，挡得最少的插入方向是 ({1:.2f}, {2:.2f}, {3:.2f})，沿它还需要削掉约 {depth:.2f} mm{4}。可以削小桩头 / 扩大孔口，或改分件。').format(r.feats['mover'], d[0], d[1], d[2], _T('以上') if depth >= 5 else '', depth=depth))
+        tips.append(_T('只按直线装入判断；能斜着转进去、软胶能掰进去的结构也会列在这里，请自行确认。想看具体撞在哪一步，可以用“装配路径回放”：移动件和方向照上面填。'))
+        tips.append(_T('可以点下面的“自动切分修复…”：按接缝拟合平面重新切分两件（不是普通布尔），给出几个候选切面并复验能否直线装入、壁厚、桩有没有穿出。'))
     elif r.kind == "桩位穿出":
         f = r.feats
-        tips.append(f"装好（留了公差、顶到底）的位置下，{f['male']} 的桩有一部分落在 {f['host']} 实体外面、又不在孔里，"
-                    f"从外面能直接看到桩头/桩身（品红色点）。多见于方桩插进弧面、斜面零件。")
-        tips.append(f"最远伸出表面约 {f['out']:.2f} mm。可以把桩缩短 / 改细，或把桩挪到 {f['host']} 更厚的位置，"
-                    f"或把桩轴转到和这里的表面更垂直的方向。")
-        tips.append("这是按真实三角形表面逐点求交算的（不是包围盒），弧面、斜面都按实际表面判断。")
+        tips.append(_T('装好（留了公差、顶到底）的位置下，{0} 的桩有一部分落在 {1} 实体外面、又不在孔里，从外面能直接看到桩头/桩身（品红色点）。多见于方桩插进弧面、斜面零件。').format(f['male'], f['host']))
+        tips.append(_T('最远伸出表面约 {0:.2f} mm。可以把桩缩短 / 改细，或把桩挪到 {1} 更厚的位置，或把桩轴转到和这里的表面更垂直的方向。').format(f['out'], f['host']))
+        tips.append(_T('这是按真实三角形表面逐点求交算的（不是包围盒），弧面、斜面都按实际表面判断。'))
     elif r.kind == "孔壁过薄":
         f = r.feats
-        tips.append(f"{f['host']} 上为 {f['peg']} 挖的孔，周围剩下的壁最薄只有约 {f['wall']:.2f} mm（黄/橙色点，镜头对准最薄处），"
-                    f"低于设定的 {s.peg_min_wall:.1f} mm。翻硅胶模时这里容易变成破孔、灌不满或开模撕裂。")
-        tips.append("可以把桩改细 / 改短、把孔挪向零件更厚的地方，或在外面把这块加厚。")
+        tips.append(_T('{0} 上为 {1} 挖的孔，周围剩下的壁最薄只有约 {2:.2f} mm（黄/橙色点，镜头对准最薄处），低于设定的 {s_peg_min_wall:.1f} mm。翻硅胶模时这里容易变成破孔、灌不满或开模撕裂。').format(f['host'], f['peg'], f['wall'], s_peg_min_wall=s.peg_min_wall))
+        tips.append(_T('可以把桩改细 / 改短、把孔挪向零件更厚的地方，或在外面把这块加厚。'))
     elif r.kind == "桩位":
-        side = "孔" if r.gender == "凸桩" else "桩"
+        side = _T('孔') if r.gender == "凸桩" else _T('桩')
         if r.gender == "套合":
-            tips.append("这是一个零件整体套在另一个零件外面（例如头发套在头上），不是小桩，间隙按套合来看。")
+            tips.append(_T('这是一个零件整体套在另一个零件外面（例如头发套在头上），不是小桩，间隙按套合来看。'))
         if r.gap_mean is not None and r.gap_mean < s.zero_gap:
-            tips.append(f"桩和孔几乎贴死（平均单边只有 {r.gap_mean:.3f} mm），打印后基本装不进去。"
-                        f"建议单边加大约 {mid - r.gap_mean:.2f} mm 的间隙（孔扩大或桩缩小）。")
-        elif r.gap_min is not None and r.gap_min < -s.interference_eps and "干涉" in r.verdict:
+            tips.append(_T('桩和孔几乎贴死（平均单边只有 {r_gap_mean:.3f} mm），打印后基本装不进去。建议单边加大约 {0:.2f} mm 的间隙（孔扩大或桩缩小）。').format(mid - r.gap_mean, r_gap_mean=r.gap_mean))
+        elif r.gap_min is not None and r.gap_min < -s.interference_eps and i18n.contains(r.verdict, "干涉"):
             need = mid - r.gap_min if r.gap_mean is None or r.gap_mean < s.tol_min else mid - r.gap_min
-            tips.append(f"桩和孔已经穿插 {abs(r.gap_min):.3f} mm。建议把桩单边缩小（或孔单边扩大）约 {need:.2f} mm，"
-                        f"让间隙回到 {s.tol_min:.2f}–{s.tol_max:.2f} mm。")
+            tips.append(_T('桩和孔已经穿插 {0:.3f} mm。建议把桩单边缩小（或孔单边扩大）约 {need:.2f} mm，让间隙回到 {s_tol_min:.2f}–{s_tol_max:.2f} mm。').format(abs(r.gap_min), need=need, s_tol_min=s.tol_min, s_tol_max=s.tol_max))
         elif r.gap_mean is not None and r.gap_mean < s.tol_min:
-            tips.append(f"平均单边间隙 {r.gap_mean:.3f} mm，偏紧。建议单边再放大约 {mid - r.gap_mean:.2f} mm。")
+            tips.append(_T('平均单边间隙 {r_gap_mean:.3f} mm，偏紧。建议单边再放大约 {0:.2f} mm。').format(mid - r.gap_mean, r_gap_mean=r.gap_mean))
         elif r.gap_mean is not None and r.gap_mean > s.tol_max:
-            tips.append(f"平均单边间隙 {r.gap_mean:.3f} mm，偏松，装上会晃。建议单边收小约 {r.gap_mean - mid:.2f} mm。")
+            tips.append(_T('平均单边间隙 {r_gap_mean:.3f} mm，偏松，装上会晃。建议单边收小约 {0:.2f} mm。').format(r.gap_mean - mid, r_gap_mean=r.gap_mean))
         else:
-            tips.append(f"平均单边间隙 {r.gap_mean:.3f} mm，在目标范围内。")
+            tips.append(_T('平均单边间隙 {r_gap_mean:.3f} mm，在目标范围内。').format(r_gap_mean=r.gap_mean))
         if r.ecc is not None and r.ecc > 0.5 * max(s.tol_max - s.tol_min, 0.02) and r.ecc > 0.02:
-            tips.append(f"桩和孔中心错开约 {r.ecc:.3f} mm，一边紧一边松，检查两个零件的对位。")
+            tips.append(_T('桩和孔中心错开约 {r_ecc:.3f} mm，一边紧一边松，检查两个零件的对位。').format(r_ecc=r.ecc))
         if r.end_gap is not None:
             if r.end_gap < -s.interference_eps:
-                tips.append(f"桩头顶到孔底，穿插 {abs(r.end_gap):.3f} mm，桩需要短一点或孔挖深一点。")
+                tips.append(_T('桩头顶到孔底，穿插 {0:.3f} mm，桩需要短一点或孔挖深一点。').format(abs(r.end_gap)))
             else:
-                tips.append(f"桩头到孔底还有 {r.end_gap:.3f} mm。")
-    elif "疑似" in (r.verdict or ""):
-        tips.append("这里看起来有穿插，但附近网格不封闭，软件无法确认是真是假。建议在 ZBrush 里放大这个位置看一下。")
-    elif "干涉" in (r.verdict or "") or "穿插" in (r.verdict or ""):
-        tips.append(f"这里两个零件互相穿插 {abs(r.gap_min or 0):.3f} mm，打印出来会装不进去，需要修掉。")
+                tips.append(_T('桩头到孔底还有 {r_end_gap:.3f} mm。').format(r_end_gap=r.end_gap))
+    elif i18n.contains(r.verdict, "疑似"):
+        tips.append(_T('这里看起来有穿插，但附近网格不封闭，软件无法确认是真是假。建议在 ZBrush 里放大这个位置看一下。'))
+    elif i18n.contains(r.verdict, "干涉") or i18n.contains(r.verdict, "穿插"):
+        tips.append(_T('这里两个零件互相穿插 {0:.3f} mm，打印出来会装不进去，需要修掉。').format(abs(r.gap_min or 0)))
     else:
-        tips.append("这是两个零件贴在一起的面（切面或靠得很近的表面），仅供参考。")
+        tips.append(_T('这是两个零件贴在一起的面（切面或靠得很近的表面），仅供参考。'))
     return tips
 
 
@@ -187,7 +180,7 @@ class GLProbe:
         self.qs, self.ok, self.why = qs, None, ""
         mode = os.environ.get("PEGCHECK_GL", "").lower()
         if mode == "off":
-            self.ok, self.why = False, "已用 PEGCHECK_GL=off 关闭"
+            self.ok, self.why = False, _T('已用 PEGCHECK_GL=off 关闭')
             return
         if mode in ("on", "widget"):
             self.ok = True
@@ -202,7 +195,7 @@ class GLProbe:
         cached = qs.value(self.key)
         if cached in ("ok", "fail"):
             self.ok = cached == "ok"
-            self.why = "" if self.ok else str(qs.value(self.key + "_why", ""))
+            self.why = "" if self.ok else self._why_text(str(qs.value(self.key + "_why", "")))
             return
         self.cmd = [sys.executable, "--glprobe"] if frozen else [sys.executable, here, "--glprobe"]
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -214,9 +207,9 @@ class GLProbe:
             r = subprocess.run(self.cmd, timeout=60, capture_output=True,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             self.ok = r.returncode == 0
-            self.why = "" if self.ok else f"显卡驱动在试画时出错（代码 {r.returncode & 0xffffffff:#x}）"
+            self.why = "" if self.ok else f"code:{r.returncode & 0xffffffff}"
         except subprocess.TimeoutExpired:
-            self.ok, self.why = False, "显卡驱动试画时卡住"
+            self.ok, self.why = False, "hang"
         except Exception as e:
             self.ok, self.why = True, ""      # 试不了就照常用
         self.done = True
@@ -229,7 +222,19 @@ class GLProbe:
             if self.ok is not None:
                 self.qs.setValue(self.key, "ok" if self.ok else "fail")
                 self.qs.setValue(self.key + "_why", self.why)
-        return bool(self.ok), self.why
+        return bool(self.ok), self._why_text(self.why)
+
+    @staticmethod
+    def _why_text(why):
+        """缓存里存的是和语言无关的原因代码（code:N / hang），显示时再翻译"""
+        if why.startswith("code:"):
+            try:
+                return _T('显卡驱动在试画时出错（代码 {0:#x}）').format(int(why[5:]))
+            except ValueError:
+                pass
+        if why == "hang":
+            return _T('显卡驱动试画时卡住')
+        return why
 
 
 def main():
@@ -269,10 +274,10 @@ def main():
                     self.log.emit(m)
                 perf.set_mode(self.s.perf_mode)
                 perf.set_gpu(self.s.gpu_mode)
-                self.progress.emit(0, 0, "读取模型…")
+                self.progress.emit(0, 0, _T('读取模型…'))
                 parts = core.load_parts(self.files, self.s, log=log)
                 if len(parts) < 2 and not self.s.do_health:
-                    self.failed.emit("至少需要两个零件（两个文件，或一个含多个 SubTool 的 OBJ，或勾选按连通块拆分）。")
+                    self.failed.emit(_T('至少需要两个零件（两个文件，或一个含多个 SubTool 的 OBJ，或勾选按连通块拆分）。'))
                     return
 
                 def prog(k, n, t):
@@ -286,14 +291,14 @@ def main():
                         want = {os.path.splitext(os.path.basename(p))[0].lower() for p in self.files}
                         ofiles = [os.path.join(self.orig_dir, n) for n in sorted(os.listdir(self.orig_dir))
                                   if n.lower().endswith(core.SUPPORTED_EXT) and os.path.splitext(n)[0].lower() in want]
-                        self.progress.emit(0, 0, f"读取原件 {len(ofiles)} 个…")
-                        log(f"对比原件：{self.orig_dir}，找到 {len(ofiles)} 个同名文件")
+                        self.progress.emit(0, 0, _T('读取原件 {0} 个…').format(len(ofiles)))
+                        log(_T('对比原件：{self_orig_dir}，找到 {0} 个同名文件').format(len(ofiles), self_orig_dir=self.orig_dir))
                         oparts = core.load_parts(ofiles, self.s, log=lambda m: None)
                         origs = {k: v for k, v in health.match_originals(parts, oparts).items() if v is not None}
                     hs = health.check_parts(parts, self.s, originals=origs, log=log, progress=prog)
                 self.done.emit(parts, res, hs)
             except Cancelled:
-                self.failed.emit("已取消")
+                self.failed.emit(_T('已取消'))
             except Exception:
                 self.failed.emit(traceback.format_exc())
 
@@ -349,7 +354,7 @@ def main():
                 p = QtGui.QPainter(self.viewport())
                 p.setPen(QtGui.QColor(C["faint"]))
                 p.drawText(self.viewport().rect(), Qt.AlignCenter,
-                           "把 ZBrush 导出的\nSTL / OBJ 文件或文件夹\n拖到这里")
+                           _T('把 ZBrush 导出的\nSTL / OBJ 文件或文件夹\n拖到这里'))
 
     class Viewer(QtWidgets.QWidget):
         """内嵌 3D：A 零件按间隙着色，B 零件半透明"""
@@ -360,9 +365,10 @@ def main():
             lay.setContentsMargins(0, 0, 0, 0)
             self.gl = None
             self.items = []
-            self.placeholder = QtWidgets.QLabel("选中一行结果，这里显示 3D 色图\n鼠标左键旋转 · 滚轮缩放 · 中键平移")
+            self.placeholder = QtWidgets.QLabel(_T('选中一行结果，这里显示 3D 色图\n鼠标左键旋转 · 滚轮缩放 · 中键平移'))
             self.placeholder.setObjectName("hint")
             self.placeholder.setAlignment(Qt.AlignCenter)
+            self.placeholder.setWordWrap(True)      # 英文/日文提示较长，不换行会把右栏撑宽
             lay.addWidget(self.placeholder)
             self.current = None
             self.show_b = True
@@ -374,9 +380,9 @@ def main():
             if probe is not None:
                 ok, why = probe.result()
                 if not ok:
-                    self.placeholder.setText(f"3D 预览在这台电脑上不可用：{why}" + chr(10) +
-                                             "（常见于虚拟机未开 3D 加速、显卡驱动太旧）" + chr(10) +
-                                             "检测、报告、导出、自动修复都不受影响；问题位置见右侧文字和报告。")
+                    self.placeholder.setText(_T('3D 预览在这台电脑上不可用：{why}').format(why=why) + chr(10) +
+                                             _T('（常见于虚拟机未开 3D 加速、显卡驱动太旧）') + chr(10) +
+                                             _T('检测、报告、导出、自动修复都不受影响；问题位置见右侧文字和报告。'))
                     self.placeholder.show()
                     return False
             try:
@@ -389,7 +395,7 @@ def main():
                 widget.setBackgroundColor(QtGui.QColor("#101216"))
                 self.layout().insertWidget(0, widget)
             except Exception as exc:
-                self.placeholder.setText(f"3D 预览不可用：{exc}")
+                self.placeholder.setText(_T('3D 预览不可用：{exc}').format(exc=exc))
                 self.placeholder.show()
                 return False
             self.gl, self._gl = widget, gl
@@ -556,23 +562,21 @@ def main():
 
     class FixDialog(QtWidgets.QDialog):
         """倒扣自动切分修复：候选方案对比 + 3D 看切面位置 + 导出"""
-        COLS = ["方案", "结论", "法向来源", "切面位置", "与接缝夹角", "换边体积", "装配复验", "问题 / 备注"]
+        COLS = [_T('方案'), _T('结论'), _T('法向来源'), _T('切面位置'), _T('与接缝夹角'), _T('换边体积'), _T('装配复验'), _T('问题 / 备注')]
 
         def __init__(self, parent, pr, s, auto=None):
             super().__init__(parent)
             self.pr, self.s, self.auto = pr, s, auto
             self.fix = None
             self.job = None
-            self.setWindowTitle(f"倒扣自动切分修复 · {pr.a.name} ↔ {pr.b.name}")
+            self.setWindowTitle(_T('倒扣自动切分修复 · {pr_a_name} ↔ {pr_b_name}').format(pr_a_name=pr.a.name, pr_b_name=pr.b.name))
             self.resize(1280, 760)
             if os.environ.get("PEGCHECK_TESTPOS"):
                 self.setAttribute(Qt.WA_ShowWithoutActivating)
                 self.move(parent.pos() + QtCore.QPoint(40, 40))
             v = QtWidgets.QVBoxLayout(self)
             intro = QtWidgets.QLabel(
-                f"不是普通布尔（A − B 会把对方的弧面整个刻进去）：以两件接触/穿插的那一圈为基准拟合平面，"
-                f"切面上方归 <b>{pr.a.name}</b>、下方归 <b>{pr.b.name}</b>，平面两侧和侧壁各留间隙；"
-                f"切分区外原样不动，已识别的桩位整根保护。每个方案都用倒扣检测、桩位穿出/孔壁检查、壁厚体检复验。")
+                _T('不是普通布尔（A − B 会把对方的弧面整个刻进去）：以两件接触/穿插的那一圈为基准拟合平面，切面上方归 <b>{pr_a_name}</b>、下方归 <b>{pr_b_name}</b>，平面两侧和侧壁各留间隙；切分区外原样不动，已识别的桩位整根保护。每个方案都用倒扣检测、桩位穿出/孔壁检查、壁厚体检复验。').format(pr_a_name=pr.a.name, pr_b_name=pr.b.name))
             intro.setWordWrap(True)
             intro.setObjectName("muted")
             v.addWidget(intro)
@@ -587,16 +591,16 @@ def main():
                 x.setSuffix(" mm")
                 return x
             self.gap = sp((s.tol_min + s.tol_max) / 2, 0.0, 1.0, 0.01)
-            self.gap.setToolTip("切面两侧（以及切分区侧壁）之间留的间隙，默认取间隙设置的中间值")
+            self.gap.setToolTip(_T('切面两侧（以及切分区侧壁）之间留的间隙，默认取间隙设置的中间值'))
             self.wall = sp(s.peg_min_wall, 0.3, 5.0, 0.1)
-            self.wall.setToolTip("切完以后两边新出现的地方，最薄不能低于这个值（翻硅胶模建议 1.5–2 mm）")
-            for t, w in (("切面间隙", self.gap), ("最小壁厚", self.wall)):
+            self.wall.setToolTip(_T('切完以后两边新出现的地方，最薄不能低于这个值（翻硅胶模建议 1.5–2 mm）'))
+            for t, w in ((_T('切面间隙'), self.gap), (_T('最小壁厚'), self.wall)):
                 l = QtWidgets.QLabel(t)
                 l.setObjectName("muted")
                 row.addWidget(l)
                 row.addWidget(w)
                 row.addSpacing(12)
-            self.run_btn = QtWidgets.QPushButton("重新计算")
+            self.run_btn = QtWidgets.QPushButton(_T('重新计算'))
             self.run_btn.clicked.connect(self.start)
             row.addWidget(self.run_btn)
             row.addStretch(1)
@@ -633,18 +637,16 @@ def main():
             self.viewer.setMinimumSize(380, 300)
             rv.addWidget(self.viewer, 1)
             vr = QtWidgets.QHBoxLayout()
-            self.after = QtWidgets.QCheckBox("显示切分后")
+            self.after = QtWidgets.QCheckBox(_T('显示切分后'))
             self.after.setChecked(True)
             self.after.toggled.connect(lambda _: self.show_plan(keep=True))
-            self.plane_on = QtWidgets.QCheckBox("显示切面")
+            self.plane_on = QtWidgets.QCheckBox(_T('显示切面'))
             self.plane_on.setChecked(True)
             self.plane_on.toggled.connect(lambda _: self.show_plan(keep=True))
             vr.addWidget(self.after)
             vr.addWidget(self.plane_on)
             vr.addStretch(1)
-            lg = QtWidgets.QLabel(f"<span style='color:#ff9a4a'>■</span> {pr.a.name} &nbsp;"
-                                  f"<span style='color:#5b8cff'>■</span> {pr.b.name} &nbsp;"
-                                  f"<span style='color:#f5d742'>■</span> 切面")
+            lg = QtWidgets.QLabel(_T("<span style='color:#ff9a4a'>■</span> {pr_a_name} &nbsp;<span style='color:#5b8cff'>■</span> {pr_b_name} &nbsp;<span style='color:#f5d742'>■</span> 切面").format(pr_a_name=pr.a.name, pr_b_name=pr.b.name))
             lg.setObjectName("muted")
             vr.addWidget(lg)
             rv.addLayout(vr)
@@ -656,10 +658,10 @@ def main():
             self.detail.setWordWrap(True)
             self.detail.setObjectName("muted")
             bb.addWidget(self.detail, 1)
-            self.exp_btn = QtWidgets.QPushButton("导出选中方案…")
+            self.exp_btn = QtWidgets.QPushButton(_T('导出选中方案…'))
             self.exp_btn.setEnabled(False)
             self.exp_btn.clicked.connect(self.export)
-            close = QtWidgets.QPushButton("关闭")
+            close = QtWidgets.QPushButton(_T('关闭'))
             close.clicked.connect(self.reject)
             bb.addWidget(self.exp_btn)
             bb.addWidget(close)
@@ -674,7 +676,7 @@ def main():
             self.exp_btn.setEnabled(False)
             self.run_btn.setEnabled(False)
             self.bar.setRange(0, 0)
-            self.status.setText("正在计算候选切面…（大模型可能要几分钟）")
+            self.status.setText(_T('正在计算候选切面…（大模型可能要几分钟）'))
             self.job = FixJob(self.pr, self.s, self.gap.value(), self.wall.value(), self)
             self.job.log.connect(self.logbox.appendPlainText)
             self.job.prog.connect(self._prog)
@@ -693,9 +695,9 @@ def main():
             self.bar.setRange(0, 1)
             self.bar.setValue(1)
             if job.error:
-                self.status.setText("计算失败")
+                self.status.setText(_T('计算失败'))
                 self.logbox.appendPlainText(job.error)
-                self.detail.setText(f"<span style='color:{C['bad']}'>没法自动修复：</span>{job.error.splitlines()[-1]}")
+                self.detail.setText(_T("<span style='color:{0}'>没法自动修复：</span>{1}").format(C['bad'], job.error.splitlines()[-1]))
                 self._auto_finish()
                 return
             self.fix = job.result
@@ -704,7 +706,7 @@ def main():
             for i, p in enumerate(self.fix.plans):
                 r = fx.plan_row(p)
                 vals = [str(p.no), p.status, p.source, r[4], f"{p.tilt:.1f}°", f"{p.moved:.1f} mm³", p.undercut,
-                        "；".join(p.problems + p.notes)]
+                        _T('；').join(p.problems + p.notes)]
                 for j, t in enumerate(vals):
                     it = QtWidgets.QTableWidgetItem(t)
                     it.setToolTip(t)
@@ -716,12 +718,12 @@ def main():
             best = self.fix.best
             ok = sum(p.ok for p in self.fix.plans)
             if best:
-                self.status.setText(f"{ok} 个方案合格，推荐方案 {best.no}")
+                self.status.setText(_T('{ok} 个方案合格，推荐方案 {best_no}').format(ok=ok, best_no=best.no))
             else:
-                self.status.setText("没有合格的方案（原因见表格），不会自动输出")
+                self.status.setText(_T('没有合格的方案（原因见表格），不会自动输出'))
             if self.fix.plans:
                 self.table.selectRow(0)
-            diag = [m for m in self.fix.log if m.startswith("诊断")]
+            diag = [m for m in self.fix.log if i18n.startswith(m, "诊断")]
             if not best and diag:
                 self.detail.setText(f"<span style='color:{C['bad']}'>{diag[-1]}</span><br>" + self.detail.text())
             self._auto_finish()
@@ -737,19 +739,17 @@ def main():
             if p is None:
                 return
             self.exp_btn.setEnabled(p.a_new is not None)
-            self.exp_btn.setText("导出选中方案…" if p.ok else "导出选中方案（不合格）…")
+            self.exp_btn.setText(_T('导出选中方案…') if p.ok else _T('导出选中方案（不合格）…'))
             n = p.normal
-            txt = (f"方案 {p.no}：{p.status}。法向 ({n[0]:.3f}, {n[1]:.3f}, {n[2]:.3f})，切面位置 {p.offset:.3f}，"
-                   f"换边体积 {p.moved:.1f} mm³。")
+            txt = (_T('方案 {p_no}：{p_status}。法向 ({0:.3f}, {1:.3f}, {2:.3f})，切面位置 {p_offset:.3f}，换边体积 {p_moved:.1f} mm³。').format(n[0], n[1], n[2], p_no=p.no, p_status=p.status, p_offset=p.offset, p_moved=p.moved))
             if p.checked and p.a_new is not None:
-                txt += (f" 体积 {self.fix.a.name} {p.vol_a[0]:.0f}→{p.vol_a[1]:.0f} mm³，"
-                        f"{self.fix.b.name} {p.vol_b[0]:.0f}→{p.vol_b[1]:.0f} mm³。")
+                txt += (_T(' 体积 {self_fix_a_name} {0:.0f}→{1:.0f} mm³，{self_fix_b_name} {2:.0f}→{3:.0f} mm³。').format(p.vol_a[0], p.vol_a[1], p.vol_b[0], p.vol_b[1], self_fix_a_name=self.fix.a.name, self_fix_b_name=self.fix.b.name))
             if p.problems:
-                txt += f"<br><span style='color:{C['bad']}'>问题：</span>" + "；".join(p.problems)
+                txt += _T("<br><span style='color:{0}'>问题：</span>").format(C['bad']) + _T('；').join(p.problems)
             if p.notes:
-                txt += "<br>备注：" + "；".join(p.notes)
+                txt += _T('<br>备注：') + _T('；').join(p.notes)
             if not p.checked:
-                txt += "<br>（这个方案没有复验：前面已经有合格方案，或复验数量到上限）"
+                txt += _T('<br>（这个方案没有复验：前面已经有合格方案，或复验数量到上限）')
             self.detail.setText(txt)
             # 3D：只显示切面附近，大模型也不卡
             c, R = p.plane_center, p.plane_size * 0.9 + 3
@@ -782,22 +782,22 @@ def main():
                 return
             if not p.ok and not folder:
                 r = QtWidgets.QMessageBox.question(
-                    self, APP_TITLE, "这个方案没有通过复验：\n" + "\n".join(p.problems) + "\n\n仍然导出吗？")
+                    self, APP_TITLE, _T('这个方案没有通过复验：\n') + "\n".join(p.problems) + _T('\n\n仍然导出吗？'))
                 if r != QtWidgets.QMessageBox.Yes:
                     return
             if not folder:
-                start = os.path.join(os.path.dirname(self.fix.a.source or ""), "倒扣修复输出")
-                folder = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出文件夹（不会覆盖原件）", start)
+                start = os.path.join(os.path.dirname(self.fix.a.source or ""), _T('倒扣修复输出'))
+                folder = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择输出文件夹（不会覆盖原件）'), start)
                 if not folder:
                     return
             import pegcheck_fix as fx
             try:
                 files = fx.export(self.fix, p, folder, self.s)
             except Exception as e:
-                QtWidgets.QMessageBox.warning(self, APP_TITLE, f"导出失败：{e}")
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, _T('导出失败：{e}').format(e=e))
                 return
-            self.status.setText(f"已导出方案 {p.no} 到 {folder}")
-            self.logbox.appendPlainText("已导出：\n  " + "\n  ".join(files))
+            self.status.setText(_T('已导出方案 {p_no} 到 {folder}').format(p_no=p.no, folder=folder))
+            self.logbox.appendPlainText(_T('已导出：\n  ') + "\n  ".join(files))
             return files
 
         def _auto_finish(self):
@@ -846,24 +846,22 @@ def main():
 
     class TolDialog(QtWidgets.QDialog):
         """把选中桩位的单边间隙调到目标值（缩桩 / 扩孔），复验后导出新零件"""
-        COLS = ["调整", "桩位", "类型", "直径", "现在 平均", "最小", "端部", "现在结论",
-                "调整后 平均", "最小", "端部", "复验结论"]
+        COLS = [_T('调整'), _T('桩位'), _T('类型'), _T('直径'), _T('现在 平均'), _T('最小'), _T('端部'), _T('现在结论'),
+                _T('调整后 平均'), _T('最小'), _T('端部'), _T('复验结论')]
 
         def __init__(self, parent, pr, s, region=None, auto=None):
             super().__init__(parent)
             self.pr, self.s, self.auto = pr, s, auto
             self.res = None
             self.job = None
-            self.setWindowTitle(f"调整桩位公差 · {pr.a.name} ↔ {pr.b.name}")
+            self.setWindowTitle(_T('调整桩位公差 · {pr_a_name} ↔ {pr_b_name}').format(pr_a_name=pr.a.name, pr_b_name=pr.b.name))
             self.resize(1280, 780)
             if os.environ.get("PEGCHECK_TESTPOS"):
                 self.setAttribute(Qt.WA_ShowWithoutActivating)
                 self.move(parent.pos() + QtCore.QPoint(40, 40))
             v = QtWidgets.QVBoxLayout(self)
             intro = QtWidgets.QLabel(
-                "把勾选的桩位单边间隙调到目标值：方桩的每个平整侧面各自平移到目标间隙（顺带摆正一边紧一边松），"
-                "圆桩整圈沿法线统一平移；桩头到孔底不够“端部间隙”时桩头缩短 / 孔底挖深。"
-                "桩根、孔口外的面不动，零件其他地方一个顶点都不改。改完用同一套检测复验，导出新文件（不覆盖原件）。")
+                _T('把勾选的桩位单边间隙调到目标值：方桩的每个平整侧面各自平移到目标间隙（顺带摆正一边紧一边松），圆桩整圈沿法线统一平移；桩头到孔底不够“端部间隙”时桩头缩短 / 孔底挖深。桩根、孔口外的面不动，零件其他地方一个顶点都不改。改完用同一套检测复验，导出新文件（不覆盖原件）。'))
             intro.setWordWrap(True)
             intro.setObjectName("muted")
             v.addWidget(intro)
@@ -879,26 +877,28 @@ def main():
                 x.setToolTip(tip)
                 return x
             mid = (s.tol_min + s.tol_max) / 2
-            self.target = sp(mid, -0.2, 1.0, 0.01, "调整后桩和孔之间的单边间隙，默认取间隙设置的中间值")
+            self.target = sp(mid, -0.2, 1.0, 0.01, _T('调整后桩和孔之间的单边间隙，默认取间隙设置的中间值'))
             self.end = sp(max(mid, s.tol_max), 0.0, 3.0, 0.05,
-                          "桩头到孔底至少留这么多；已经够了就不动（不会把桩加长）")
+                          _T('桩头到孔底至少留这么多；已经够了就不动（不会把桩加长）'))
             self.mode = QtWidgets.QComboBox()
-            self.mode.addItems(["缩桩（改桩所在的零件）", "扩孔（改孔所在的零件）"])
-            self.mode.setToolTip("一般缩桩：桩在外面看不见，改了不影响外形；桩已经很细时选扩孔")
-            for t, w in (("目标单边间隙", self.target), ("端部间隙至少", self.end), ("做法", self.mode)):
+            self.mode.addItems([_T('缩桩（改桩所在的零件）'), _T('扩孔（改孔所在的零件）')])
+            self.mode.setToolTip(_T('一般缩桩：桩在外面看不见，改了不影响外形；桩已经很细时选扩孔'))
+            for t, w in ((_T('目标单边间隙'), self.target), (_T('端部间隙至少'), self.end), (_T('做法'), self.mode)):
                 l = QtWidgets.QLabel(t)
                 l.setObjectName("muted")
                 row.addWidget(l)
                 row.addWidget(w)
                 row.addSpacing(12)
-            self.run_btn = QtWidgets.QPushButton("计算并复验")
+            self.run_btn = QtWidgets.QPushButton(_T('计算并复验'))
             self.run_btn.clicked.connect(self.start)
             row.addWidget(self.run_btn)
             row.addStretch(1)
-            self.status = QtWidgets.QLabel("勾选要调整的桩位，然后点“计算并复验”")
-            self.status.setObjectName("hint")
-            row.addWidget(self.status)
             v.addLayout(row)
+            # 状态（含导出路径）放在下一行并自动换行：英文/日文和长路径不会把对话框撑得比屏幕还宽
+            self.status = QtWidgets.QLabel(_T('勾选要调整的桩位，然后点“计算并复验”'))
+            self.status.setObjectName("hint")
+            self.status.setWordWrap(True)
+            v.addWidget(self.status)
             self.bar = QtWidgets.QProgressBar()
             self.bar.setTextVisible(False)
             self.bar.setFixedHeight(6)
@@ -922,7 +922,7 @@ def main():
                 on = (r is region) if region is not None else r.level in ("bad", "warn")
                 chk.setCheckState(Qt.Checked if on else Qt.Unchecked)
                 self.table.setItem(i, 0, chk)
-                vals = [f"{r.kind}{r.index}", r.gender, fmt(r.diameter, 2), fmt(r.gap_mean), fmt(r.gap_min),
+                vals = [f"{_T(r.kind)}{r.index}", _T(r.gender), fmt(r.diameter, 2), fmt(r.gap_mean), fmt(r.gap_min),
                         fmt(r.end_gap), r.verdict]
                 for j, t in enumerate(vals, 1):
                     it = QtWidgets.QTableWidgetItem(t)
@@ -942,17 +942,16 @@ def main():
             self.viewer.setMinimumSize(380, 300)
             rv.addWidget(self.viewer, 1)
             vr = QtWidgets.QHBoxLayout()
-            self.after = QtWidgets.QCheckBox("显示调整后")
+            self.after = QtWidgets.QCheckBox(_T('显示调整后'))
             self.after.setChecked(True)
             self.after.toggled.connect(lambda _: self.show_3d(keep=True))
-            self.other_on = QtWidgets.QCheckBox("显示对面零件")
+            self.other_on = QtWidgets.QCheckBox(_T('显示对面零件'))
             self.other_on.setChecked(True)
             self.other_on.toggled.connect(lambda _: self.show_3d(keep=True))
             vr.addWidget(self.after)
             vr.addWidget(self.other_on)
             vr.addStretch(1)
-            lg = QtWidgets.QLabel("<span style='color:#ff9a4a'>■</span> 改的零件 &nbsp;"
-                                  "<span style='color:#5b8cff'>■</span> 对面零件")
+            lg = QtWidgets.QLabel(_T("<span style='color:#ff9a4a'>■</span> 改的零件 &nbsp;<span style='color:#5b8cff'>■</span> 对面零件"))
             lg.setObjectName("muted")
             vr.addWidget(lg)
             rv.addLayout(vr)
@@ -964,10 +963,10 @@ def main():
             self.detail.setWordWrap(True)
             self.detail.setObjectName("muted")
             bb.addWidget(self.detail, 1)
-            self.exp_btn = QtWidgets.QPushButton("导出调整后的零件…")
+            self.exp_btn = QtWidgets.QPushButton(_T('导出调整后的零件…'))
             self.exp_btn.setEnabled(False)
             self.exp_btn.clicked.connect(self.export)
-            close = QtWidgets.QPushButton("关闭")
+            close = QtWidgets.QPushButton(_T('关闭'))
             close.clicked.connect(self.reject)
             bb.addWidget(self.exp_btn)
             bb.addWidget(close)
@@ -989,7 +988,7 @@ def main():
                 return
             regs = self.chosen()
             if not regs:
-                self.status.setText("先勾选要调整的桩位")
+                self.status.setText(_T('先勾选要调整的桩位'))
                 return
             self.res = None
             self.logbox.clear()
@@ -999,7 +998,7 @@ def main():
                 for j in range(8, 12):
                     self.table.setItem(i, j, QtWidgets.QTableWidgetItem(""))
             self.bar.setRange(0, 0)
-            self.status.setText("正在调整并复验…（大模型可能要一两分钟）")
+            self.status.setText(_T('正在调整并复验…（大模型可能要一两分钟）'))
             self.job = TolJob(self.pr, regs, self.s, self.target.value(), self.end.value(), self.mode_name(), self)
             self.job.log.connect(self.logbox.appendPlainText)
             self.job.finished.connect(self._done)
@@ -1011,9 +1010,9 @@ def main():
             self.bar.setRange(0, 1)
             self.bar.setValue(1)
             if job.error:
-                self.status.setText("没法调整")
+                self.status.setText(_T('没法调整'))
                 self.logbox.appendPlainText(job.error)
-                self.detail.setText(f"<span style='color:{C['bad']}'>没法调整：</span>{job.error.strip().splitlines()[-1]}")
+                self.detail.setText(_T("<span style='color:{0}'>没法调整：</span>{1}").format(C['bad'], job.error.strip().splitlines()[-1]))
                 self._auto_finish()
                 return
             res = self.res = job.result
@@ -1023,7 +1022,7 @@ def main():
                 vals = ([fmt(q.gap_mean), fmt(q.gap_min), fmt(q.end_gap), q.verdict] if q is not None
                         else ["-", "-", "-", ""])
                 if j.problems:
-                    vals[3] = (vals[3] + "；" if vals[3] else "") + "；".join(j.problems)
+                    vals[3] = (vals[3] + _T('；') if vals[3] else "") + _T('；').join(j.problems)
                 for k, t in enumerate(vals):
                     it = QtWidgets.QTableWidgetItem(t)
                     it.setToolTip(t)
@@ -1033,15 +1032,15 @@ def main():
                     self.table.setItem(i, 8 + k, it)
             self.table.resizeColumnsToContents()
             self.exp_btn.setEnabled(bool(res.new_meshes))
-            self.exp_btn.setText("导出调整后的零件…" if res.ok else "导出调整后的零件（复验有问题）…")
-            txt = (f"改了：{'、'.join(res.new_meshes)}；最大顶点移动 {res.max_move:.3f} mm。")
-            probs = res.problems + [f"{j.label}：{p}" for j in res.jobs for p in j.problems]
+            self.exp_btn.setText(_T('导出调整后的零件…') if res.ok else _T('导出调整后的零件（复验有问题）…'))
+            txt = (_T('改了：{0}；最大顶点移动 {res_max_move:.3f} mm。').format(_T('、').join(res.new_meshes), res_max_move=res.max_move))
+            probs = res.problems + [_T('{j_label}：{p}').format(j_label=j.label, p=p) for j in res.jobs for p in j.problems]
             if probs:
-                txt += f"<br><span style='color:{C['bad']}'>问题：</span>" + "；".join(probs)
+                txt += _T("<br><span style='color:{0}'>问题：</span>").format(C['bad']) + _T('；').join(probs)
             if res.notes:
-                txt += "<br>备注：" + "；".join(res.notes)
+                txt += _T('<br>备注：') + _T('；').join(res.notes)
             self.detail.setText(txt)
-            self.status.setText("复验合格，可以导出" if res.ok else "复验有问题（见下方），导出前请确认")
+            self.status.setText(_T('复验合格，可以导出') if res.ok else _T('复验有问题（见下方），导出前请确认'))
             self.show_3d(keep=False)
             self._auto_finish()
 
@@ -1079,22 +1078,22 @@ def main():
                 return
             if not res.ok and not folder:
                 probs = res.problems + [p for j in res.jobs for p in j.problems]
-                r = QtWidgets.QMessageBox.question(self, APP_TITLE, "复验有问题：\n" + "\n".join(probs) + "\n\n仍然导出吗？")
+                r = QtWidgets.QMessageBox.question(self, APP_TITLE, _T('复验有问题：\n') + "\n".join(probs) + _T('\n\n仍然导出吗？'))
                 if r != QtWidgets.QMessageBox.Yes:
                     return
             if not folder:
-                start = os.path.join(os.path.dirname(self.pr.a.source or ""), "公差调整输出")
-                folder = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出文件夹（不会覆盖原件）", start)
+                start = os.path.join(os.path.dirname(self.pr.a.source or ""), _T('公差调整输出'))
+                folder = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择输出文件夹（不会覆盖原件）'), start)
                 if not folder:
                     return
             import pegcheck_tol as tol
             try:
                 files = tol.export(res, folder, self.s)
             except Exception as e:
-                QtWidgets.QMessageBox.warning(self, APP_TITLE, f"导出失败：{e}")
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, _T('导出失败：{e}').format(e=e))
                 return
-            self.status.setText(f"已导出到 {folder}")
-            self.logbox.appendPlainText("已导出：\n  " + "\n  ".join(files))
+            self.status.setText(_T('已导出到 {folder}').format(folder=folder))
+            self.logbox.appendPlainText(_T('已导出：\n  ') + "\n  ".join(files))
             return files
 
         def _auto_finish(self):
@@ -1139,7 +1138,7 @@ def main():
     class ThickDialog(QtWidgets.QDialog):
         """布料 / 薄片增厚：先推背面；背面顶到东西推不够时正面往外补一部分；分不清正反的两面各推一半。
         推完和相邻零件复查装配 / 公差，新出现不合格的地方自动收回再查。"""
-        DIRS = [("不指定（各方向一样看）", None), ("+Z", (0, 0, 1)), ("-Z", (0, 0, -1)), ("+Y", (0, 1, 0)),
+        DIRS = [(_T('不指定（各方向一样看）'), None), ("+Z", (0, 0, 1)), ("-Z", (0, 0, -1)), ("+Y", (0, 1, 0)),
                 ("-Y", (0, -1, 0)), ("+X", (1, 0, 0)), ("-X", (-1, 0, 0))]
 
         def __init__(self, parent, part, parts, s, auto=None):
@@ -1149,17 +1148,14 @@ def main():
             self.neighbors = tk.find_neighbors(part, [p for p in parts if p.name != part.name], reach=2.0)
             self.res = None
             self.job = None
-            self.setWindowTitle(f"布料增厚 · {part.name}")
+            self.setWindowTitle(_T('布料增厚 · {part_name}').format(part_name=part.name))
             self.resize(1280, 780)
             if os.environ.get("PEGCHECK_TESTPOS"):
                 self.setAttribute(Qt.WA_ShowWithoutActivating)
                 self.move(parent.pos() + QtCore.QPoint(40, 40))
             v = QtWidgets.QVBoxLayout(self)
             intro = QtWidgets.QLabel(
-                "把薄于目标厚度的布料加厚，尽量不改外观：先只推背面（观众看不到的那面）；背面顶到相邻零件推不够时，"
-                "正面往外补差额的一部分；两面都看得到、分不清正反的地方两面各推一半。布料边缘按“边缘渐变”保留原来的薄度。"
-                "只移动顶点，不增删点和面，导出的 OBJ 顶点顺序和原文件一致。推完和相邻零件复查装配与公差，"
-                "新出现不合格的地方自动收回再查。")
+                _T('把薄于目标厚度的布料加厚，尽量不改外观：先只推背面（观众看不到的那面）；背面顶到相邻零件推不够时，正面往外补差额的一部分；两面都看得到、分不清正反的地方两面各推一半。布料边缘按“边缘渐变”保留原来的薄度。只移动顶点，不增删点和面，导出的 OBJ 顶点顺序和原文件一致。推完和相邻零件复查装配与公差，新出现不合格的地方自动收回再查。'))
             intro.setWordWrap(True)
             intro.setObjectName("muted")
             v.addWidget(intro)
@@ -1174,10 +1170,10 @@ def main():
                 x.setSuffix(suffix)
                 x.setToolTip(tip)
                 return x
-            self.target = sp(1.5, 0.5, 4.0, 0.1, " mm", "加厚到多少：大块布料 1.5，小件 1.2 左右")
-            self.edge = sp(1.0, 0.0, 5.0, 0.1, " mm", "离布边这么近的地方少推，布边本身保持原来的薄度")
-            self.fill = sp(70, 0, 100, 5, " %", "背面推不够时，正面往外补差额的比例；0 = 正面一点都不动", dec=0)
-            self.gap = sp(s.tol_min, 0.0, 1.0, 0.01, " mm", "增厚后和相邻零件至少留这么多单边间隙", dec=3)
+            self.target = sp(1.5, 0.5, 4.0, 0.1, " mm", _T('加厚到多少：大块布料 1.5，小件 1.2 左右'))
+            self.edge = sp(1.0, 0.0, 5.0, 0.1, " mm", _T('离布边这么近的地方少推，布边本身保持原来的薄度'))
+            self.fill = sp(70, 0, 100, 5, " %", _T('背面推不够时，正面往外补差额的比例；0 = 正面一点都不动'), dec=0)
+            self.gap = sp(s.tol_min, 0.0, 1.0, 0.01, " mm", _T('增厚后和相邻零件至少留这么多单边间隙'), dec=3)
             self.front = QtWidgets.QComboBox()
             self.up = QtWidgets.QComboBox()
             for t, _ in self.DIRS:
@@ -1185,25 +1181,31 @@ def main():
                 self.up.addItem(t)
             self.front.setCurrentIndex(1)
             self.up.setCurrentIndex(3)
-            self.front.setToolTip("观众所在的方向（手办正前方），用来判断哪面是正面；ZBrush 导出一般是 +Z")
-            self.up.setToolTip("手办朝上的方向；ZBrush 导出一般是 +Y")
-            self.both = QtWidgets.QCheckBox("分不清正反时两面各推一半")
+            self.front.setToolTip(_T('观众所在的方向（手办正前方），用来判断哪面是正面；ZBrush 导出一般是 +Z'))
+            self.up.setToolTip(_T('手办朝上的方向；ZBrush 导出一般是 +Y'))
+            self.both = QtWidgets.QCheckBox(_T('分不清正反时两面各推一半'))
             self.both.setChecked(True)
-            for t, w in (("目标厚度", self.target), ("边缘渐变", self.edge), ("正面补差额", self.fill),
-                         ("间隙至少", self.gap), ("观众方向", self.front), ("朝上", self.up)):
+            # 参数分两行：英文/日文标签较长，一行放不下会把对话框撑得比屏幕还宽
+            row2 = QtWidgets.QHBoxLayout()
+            for k, (t, w) in enumerate(((_T('目标厚度'), self.target), (_T('边缘渐变'), self.edge),
+                                        (_T('正面补差额'), self.fill), (_T('间隙至少'), self.gap),
+                                        (_T('观众方向'), self.front), (_T('朝上'), self.up))):
+                r = row if k < 4 else row2
                 l = QtWidgets.QLabel(t)
                 l.setObjectName("muted")
-                row.addWidget(l)
-                row.addWidget(w)
-                row.addSpacing(8)
-            row.addWidget(self.both)
-            self.run_btn = QtWidgets.QPushButton("计算并复查")
-            self.run_btn.clicked.connect(self.start)
-            row.addWidget(self.run_btn)
+                r.addWidget(l)
+                r.addWidget(w)
+                r.addSpacing(8)
             row.addStretch(1)
+            row2.addWidget(self.both)
+            self.run_btn = QtWidgets.QPushButton(_T('计算并复查'))
+            self.run_btn.clicked.connect(self.start)
+            row2.addWidget(self.run_btn)
+            row2.addStretch(1)
             v.addLayout(row)
+            v.addLayout(row2)
             self.status = QtWidgets.QLabel(
-                f"相邻零件：{'、'.join(p.name for p in self.neighbors) or '无'}。设置好后点“计算并复查”")
+                _T('相邻零件：{0}。设置好后点“计算并复查”').format(_T('、').join(p.name for p in self.neighbors) or _T('无')))
             self.status.setObjectName("hint")
             self.status.setWordWrap(True)
             v.addWidget(self.status)
@@ -1223,17 +1225,16 @@ def main():
             self.viewer.setMinimumSize(420, 320)
             rv.addWidget(self.viewer, 1)
             vr = QtWidgets.QHBoxLayout()
-            self.after = QtWidgets.QCheckBox("显示增厚后")
+            self.after = QtWidgets.QCheckBox(_T('显示增厚后'))
             self.after.setChecked(True)
             self.after.toggled.connect(lambda _: self.show_3d(keep=True))
-            self.other_on = QtWidgets.QCheckBox("显示相邻零件")
+            self.other_on = QtWidgets.QCheckBox(_T('显示相邻零件'))
             self.other_on.setChecked(True)
             self.other_on.toggled.connect(lambda _: self.show_3d(keep=True))
             vr.addWidget(self.after)
             vr.addWidget(self.other_on)
             vr.addStretch(1)
-            lg = QtWidgets.QLabel("<span style='color:#ff9a4a'>■</span> 这个零件 &nbsp;"
-                                  "<span style='color:#5b8cff'>■</span> 相邻零件")
+            lg = QtWidgets.QLabel(_T("<span style='color:#ff9a4a'>■</span> 这个零件 &nbsp;<span style='color:#5b8cff'>■</span> 相邻零件"))
             lg.setObjectName("muted")
             vr.addWidget(lg)
             rv.addLayout(vr)
@@ -1245,10 +1246,10 @@ def main():
             self.detail.setWordWrap(True)
             self.detail.setObjectName("muted")
             bb.addWidget(self.detail, 1)
-            self.exp_btn = QtWidgets.QPushButton("导出增厚后的零件…")
+            self.exp_btn = QtWidgets.QPushButton(_T('导出增厚后的零件…'))
             self.exp_btn.setEnabled(False)
             self.exp_btn.clicked.connect(self.export)
-            close = QtWidgets.QPushButton("关闭")
+            close = QtWidgets.QPushButton(_T('关闭'))
             close.clicked.connect(self.reject)
             bb.addWidget(self.exp_btn)
             bb.addWidget(close)
@@ -1273,7 +1274,7 @@ def main():
             self.exp_btn.setEnabled(False)
             self.run_btn.setEnabled(False)
             self.bar.setRange(0, 0)
-            self.status.setText("正在增厚并复查…（几十万面的零件要一两分钟，上百万面要几分钟）")
+            self.status.setText(_T('正在增厚并复查…（几十万面的零件要一两分钟，上百万面要几分钟）'))
             self.job = ThickJob(self.part, self.neighbors, self.s, self.settings_obj(), self)
             self.job.log.connect(self.logbox.appendPlainText)
             self.job.finished.connect(self._done)
@@ -1285,19 +1286,19 @@ def main():
             self.bar.setRange(0, 1)
             self.bar.setValue(1)
             if job.error:
-                self.status.setText("没法增厚")
+                self.status.setText(_T('没法增厚'))
                 self.logbox.appendPlainText(job.error)
-                self.detail.setText(f"<span style='color:{C['bad']}'>出错：</span>{job.error.strip().splitlines()[-1]}")
+                self.detail.setText(_T("<span style='color:{0}'>出错：</span>{1}").format(C['bad'], job.error.strip().splitlines()[-1]))
                 self._auto_finish()
                 return
             import pegcheck_thicken as tk
             res = self.res = job.result
             self.exp_btn.setEnabled(True)
-            ok = not res.problems or all(p.startswith("体检：体积变化") for p in res.problems)
-            self.exp_btn.setText("导出增厚后的零件…" if ok else "导出增厚后的零件（复查有问题）…")
+            ok = not res.problems or all(i18n.startswith(p, "体检：体积变化") for p in res.problems)
+            self.exp_btn.setText(_T('导出增厚后的零件…') if ok else _T('导出增厚后的零件（复查有问题）…'))
             txt = tk.summary_html(res, C)
             self.detail.setText(txt)
-            self.status.setText("复查没有新增问题，可以导出" if ok else "复查有问题（见下方），导出前请确认")
+            self.status.setText(_T('复查没有新增问题，可以导出') if ok else _T('复查有问题（见下方），导出前请确认'))
             self.show_3d(keep=False)
             self._auto_finish()
 
@@ -1319,24 +1320,24 @@ def main():
             res = self.res
             if res is None:
                 return
-            serious = [p for p in res.problems if not p.startswith("体检：体积变化")]
+            serious = [p for p in res.problems if not i18n.startswith(p, "体检：体积变化")]
             if serious and not folder:
-                r = QtWidgets.QMessageBox.question(self, APP_TITLE, "复查有问题：\n" + "\n".join(serious) + "\n\n仍然导出吗？")
+                r = QtWidgets.QMessageBox.question(self, APP_TITLE, _T('复查有问题：\n') + "\n".join(serious) + _T('\n\n仍然导出吗？'))
                 if r != QtWidgets.QMessageBox.Yes:
                     return
             if not folder:
-                start = os.path.join(os.path.dirname(self.part.source or ""), "布料增厚输出")
-                folder = QtWidgets.QFileDialog.getExistingDirectory(self, "选择输出文件夹（不会覆盖原件）", start)
+                start = os.path.join(os.path.dirname(self.part.source or ""), _T('布料增厚输出'))
+                folder = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择输出文件夹（不会覆盖原件）'), start)
                 if not folder:
                     return
             import pegcheck_thicken as tk
             try:
                 files = tk.export(res, folder, self.s)
             except Exception as e:
-                QtWidgets.QMessageBox.warning(self, APP_TITLE, f"导出失败：{e}")
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, _T('导出失败：{e}').format(e=e))
                 return
-            self.status.setText(f"已导出到 {folder}")
-            self.logbox.appendPlainText("已导出：\n  " + "\n  ".join(files))
+            self.status.setText(_T('已导出到 {folder}').format(folder=folder))
+            self.logbox.appendPlainText(_T('已导出：\n  ') + "\n  ".join(files))
             return files
 
         def _auto_finish(self):
@@ -1413,21 +1414,36 @@ def main():
             tt.setSpacing(0)
             n = QtWidgets.QLabel(APP_TITLE)
             n.setObjectName("appName")
-            sub = QtWidgets.QLabel("PegCheck · 检测零件之间桩位配合的间隙")
+            sub = QtWidgets.QLabel(_T('PegCheck · 检测零件之间桩位配合的间隙'))
             sub.setObjectName("appSub")
             tt.addWidget(n)
             tt.addWidget(sub)
             head.addLayout(tt, 1)
             v.addLayout(head)
+
+            # 界面语言：跟随系统 / 简体中文 / English / 日本語（重启后生效）
+            lr = QtWidgets.QHBoxLayout()
+            ll = QtWidgets.QLabel("🌐 " + _T('界面语言'))
+            ll.setObjectName("hint")
+            self.lang = QtWidgets.QComboBox()
+            self.lang.addItem(_T('跟随系统'), "")
+            for code, name in i18n.LANGS:
+                self.lang.addItem(name, code)
+            self.lang.setCurrentIndex(max(self.lang.findData(i18n.saved_lang()), 0))
+            self.lang.currentIndexChanged.connect(self._lang_changed)
+            lr.addWidget(ll)
+            lr.addStretch(1)
+            lr.addWidget(self.lang)
+            v.addLayout(lr)
             v.addSpacing(8)
 
             # 模型
             row = QtWidgets.QHBoxLayout()
-            lab = QtWidgets.QLabel("模型文件")
+            lab = QtWidgets.QLabel(_T('模型文件'))
             lab.setObjectName("section")
             row.addWidget(lab)
             row.addStretch(1)
-            self.count_lab = QtWidgets.QLabel("0 个")
+            self.count_lab = QtWidgets.QLabel(_T('0 个'))
             self.count_lab.setObjectName("hint")
             row.addWidget(self.count_lab)
             v.addLayout(row)
@@ -1436,22 +1452,22 @@ def main():
             self.flist.setMinimumHeight(110)
             v.addWidget(self.flist, 1)
             fb = QtWidgets.QHBoxLayout()
-            for text, fn, tip in (("＋ 文件", self.pick_files, "选择一个或多个 STL / OBJ"),
-                                  ("＋ 文件夹", self.pick_folder, "添加文件夹里所有 STL / OBJ"),
-                                  ("移除", self.remove_sel, "移除选中的文件（Delete 键）"),
-                                  ("清空", self.clear_files, "清空列表")):
+            for text, fn, tip in ((_T('＋ 文件'), self.pick_files, _T('选择一个或多个 STL / OBJ')),
+                                  (_T('＋ 文件夹'), self.pick_folder, _T('添加文件夹里所有 STL / OBJ')),
+                                  (_T('移除'), self.remove_sel, _T('移除选中的文件（Delete 键）')),
+                                  (_T('清空'), self.clear_files, _T('清空列表'))):
                 b = QtWidgets.QPushButton(text)
                 b.setToolTip(tip)
                 b.clicked.connect(fn)
                 fb.addWidget(b)
             v.addLayout(fb)
-            self.replay_btn = QtWidgets.QPushButton("装配路径回放")
+            self.replay_btn = QtWidgets.QPushButton(_T('装配路径回放'))
             self.replay_btn.clicked.connect(self.open_replay)
             v.addWidget(self.replay_btn)
             QtGui.QShortcut(QtGui.QKeySequence.Delete, self.flist, self.remove_sel)
 
             # 参数
-            lab = QtWidgets.QLabel("检测参数")
+            lab = QtWidgets.QLabel(_T('检测参数'))
             lab.setObjectName("section")
             v.addSpacing(6)
             v.addWidget(lab)
@@ -1475,11 +1491,10 @@ def main():
             for t, _ in UNITS:
                 self.unit.addItem(t)
             self.unit.currentIndexChanged.connect(self._unit_changed)
-            self.unit.setToolTip("3D Print Hub 导出的 STL 已是毫米。ZBrush 直接导出的 OBJ 单位不一定，"
-                                 "读取后看日志里的零件尺寸是否像真实大小。")
+            self.unit.setToolTip(_T('3D Print Hub 导出的 STL 已是毫米。ZBrush 直接导出的 OBJ 单位不一定，读取后看日志里的零件尺寸是否像真实大小。'))
             self.scale = spin(1.0, 0.0001, 100000, 1, 4, " mm")
             self.scale.setEnabled(False)
-            self.scale.setToolTip("模型里 1 个单位等于多少毫米。读取后看日志里的零件尺寸是否像真实大小。")
+            self.scale.setToolTip(_T('模型里 1 个单位等于多少毫米。读取后看日志里的零件尺寸是否像真实大小。'))
             self.preset = QtWidgets.QComboBox()
             for t, a, b in PRESETS:
                 self.preset.addItem(t if a is None else f"{t}  {a:.2f}–{b:.2f}")
@@ -1490,98 +1505,84 @@ def main():
                 sp.valueChanged.connect(self._tol_edited)
             tol = QtWidgets.QHBoxLayout()
             tol.addWidget(self.tmin)
-            dash = QtWidgets.QLabel("至")
+            dash = QtWidgets.QLabel(_T('至'))
             dash.setObjectName("muted")
             tol.addWidget(dash)
             tol.addWidget(self.tmax)
             self.search = spin(1.0, 0.1, 20, 0.1, 2)
-            self.search.setToolTip("离对面零件多远以内算配合区域。要大于间隙上限。")
-            self.split = QtWidgets.QCheckBox("文件里有多个零件时按连通块拆分")
+            self.search.setToolTip(_T('离对面零件多远以内算配合区域。要大于间隙上限。'))
+            self.split = QtWidgets.QCheckBox(_T('文件里有多个零件时按连通块拆分'))
             threads, ram = core.hardware_info()
             auto_n = core.auto_workers()
             self.workers = QtWidgets.QComboBox()
-            self.workers.addItem(f"自动（推荐 {auto_n}）", 0)
+            self.workers.addItem(_T('自动（推荐 {auto_n}）').format(auto_n=auto_n), 0)
             for k in range(1, max(threads, 1) + 1):
                 self.workers.addItem(f"{k}", k)
-            self.workers.setToolTip(f"同时检测几对零件。检测到 {threads} 线程、{ram:.0f} GB 内存，\n"
-                                    f"自动模式用约一半线程，并按每个任务约 3 GB 内存限制。\n"
-                                    f"开得越多越快，但电脑会更卡、更占内存。")
+            self.workers.setToolTip(_T('同时检测几对零件。检测到 {threads} 线程、{ram:.0f} GB 内存，\n自动模式用约一半线程，并按每个任务约 3 GB 内存限制。\n开得越多越快，但电脑会更卡、更占内存。').format(threads=threads, ram=ram))
 
             def flabel(t, tip=""):
                 l = QtWidgets.QLabel(t)
                 l.setObjectName("muted")
                 l.setToolTip(tip)
                 return l
-            form.addRow(flabel("模型单位"), self.unit)
-            form.addRow(flabel("1 单位 ="), self.scale)
-            form.addRow(flabel("材料预设"), self.preset)
-            form.addRow(flabel("单边间隙", "桩和孔之间一侧的缝隙，直径方向 = 2 倍"), tol)
-            form.addRow(flabel("搜索半径", "离对面零件多远以内算配合区域"), self.search)
-            form.addRow(flabel("并行任务", "同时检测几对零件"), self.workers)
+            form.addRow(flabel(_T('模型单位')), self.unit)
+            form.addRow(flabel(_T('1 单位 =')), self.scale)
+            form.addRow(flabel(_T('材料预设')), self.preset)
+            form.addRow(flabel(_T('单边间隙'), _T('桩和孔之间一侧的缝隙，直径方向 = 2 倍')), tol)
+            form.addRow(flabel(_T('搜索半径'), _T('离对面零件多远以内算配合区域')), self.search)
+            form.addRow(flabel(_T('并行任务'), _T('同时检测几对零件')), self.workers)
             self.perf = QtWidgets.QComboBox()
             for k in perf.MODES:
-                self.perf.addItem(k)
-            self.perf.setCurrentText(perf.DEFAULT)
-            self.perf.setToolTip("检测时占用多少 CPU：\n"
-                                 "省电 / 均衡：只用约 1/4 / 1/2 的线程，并把检测进程设成“低于正常”优先级，\n"
-                                 "电脑再忙也让桌面和其他程序先跑，不会卡死（推荐均衡）。\n"
-                                 "全速：用一半以上线程、正常优先级，最快，但检测时电脑会比较卡。")
-            form.addRow(flabel("CPU 占用", "检测时占用多少 CPU"), self.perf)
+                self.perf.addItem(_T(k), k)
+            self.perf.setCurrentIndex(max(self.perf.findData(perf.DEFAULT), 0))
+            self.perf.setToolTip(_T('检测时占用多少 CPU：\n省电 / 均衡：只用约 1/4 / 1/2 的线程，并把检测进程设成“低于正常”优先级，\n电脑再忙也让桌面和其他程序先跑，不会卡死（推荐均衡）。\n全速：用一半以上线程、正常优先级，最快，但检测时电脑会比较卡。'))
+            form.addRow(flabel(_T('CPU 占用'), _T('检测时占用多少 CPU')), self.perf)
             self.gpu = QtWidgets.QComboBox()
             for k in perf.GPU_MODES:
-                self.gpu.addItem(k)
-            self.gpu.setCurrentText(perf.GPU_DEFAULT)
-            self.gpu.setToolTip("倒扣、桩位穿出检查里的射线计算放到显卡上算（N 卡 / A 卡 / 核显都行，需要 OpenGL 4.3）。\n"
-                                "自动：有能用的显卡就用；显卡不支持、驱动出错或卡住时自动改用 CPU，结果一样，\n"
-                                "程序不会因此崩溃（显卡计算在单独的进程里）。\n"
-                                "关：只用 CPU。")
-            form.addRow(flabel("GPU 加速", "射线计算用显卡算，出错自动改用 CPU"), self.gpu)
+                self.gpu.addItem(_T(k), k)
+            self.gpu.setCurrentIndex(max(self.gpu.findData(perf.GPU_DEFAULT), 0))
+            self.gpu.setToolTip(_T('倒扣、桩位穿出检查里的射线计算放到显卡上算（N 卡 / A 卡 / 核显都行，需要 OpenGL 4.3）。\n自动：有能用的显卡就用；显卡不支持、驱动出错或卡住时自动改用 CPU，结果一样，\n程序不会因此崩溃（显卡计算在单独的进程里）。\n关：只用 CPU。'))
+            form.addRow(flabel(_T('GPU 加速'), _T('射线计算用显卡算，出错自动改用 CPU')), self.gpu)
             v.addLayout(form)
             v.addWidget(self.split)
 
-            self.do_undercut = QtWidgets.QCheckBox("检查倒扣（能否直线装入）")
+            self.do_undercut = QtWidgets.QCheckBox(_T('检查倒扣（能否直线装入）'))
             self.do_undercut.setChecked(True)
-            self.do_undercut.setToolTip("桩头比孔口大、有勾住的边时，装好位置的间隙可能完全正常，但实际装不进去。\n"
-                                        "勾选后会对每组零件搜索可以直线拔出的方向，找不到就报“倒扣”。检测会慢一些。")
+            self.do_undercut.setToolTip(_T('桩头比孔口大、有勾住的边时，装好位置的间隙可能完全正常，但实际装不进去。\n勾选后会对每组零件搜索可以直线拔出的方向，找不到就报“倒扣”。检测会慢一些。'))
             v.addWidget(self.do_undercut)
-            self.do_pegwall = QtWidgets.QCheckBox("检查桩位穿出 / 孔壁厚度")
+            self.do_pegwall = QtWidgets.QCheckBox(_T('检查桩位穿出 / 孔壁厚度'))
             self.do_pegwall.setChecked(True)
-            self.do_pegwall.setToolTip("装好位置下，桩有没有从被装配件外表面穿出（弧面、斜面上的方桩常见），\n"
-                                       "以及孔周围剩下的壁够不够厚（太薄翻硅胶模会变成破孔）。所有零件对都跑。")
+            self.do_pegwall.setToolTip(_T('装好位置下，桩有没有从被装配件外表面穿出（弧面、斜面上的方桩常见），\n以及孔周围剩下的壁够不够厚（太薄翻硅胶模会变成破孔）。所有零件对都跑。'))
             v.addWidget(self.do_pegwall)
             pf = QtWidgets.QFormLayout()
             pf.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             pf.setHorizontalSpacing(12)
             self.peg_wall = spin(1.5, 0.2, 10, 0.1, 2)
-            self.peg_wall.setToolTip("孔周围剩余壁厚低于这个值就报。翻硅胶模生产建议 1.5–2 mm。\n"
-                                     "倒扣自动修复时，切完两边的最小壁厚也默认用这个值。")
-            pf.addRow(flabel("孔壁最小厚度", "孔周围剩余壁厚低于这个值就报"), self.peg_wall)
+            self.peg_wall.setToolTip(_T('孔周围剩余壁厚低于这个值就报。翻硅胶模生产建议 1.5–2 mm。\n倒扣自动修复时，切完两边的最小壁厚也默认用这个值。'))
+            pf.addRow(flabel(_T('孔壁最小厚度'), _T('孔周围剩余壁厚低于这个值就报')), self.peg_wall)
             v.addLayout(pf)
 
             # 零件体检
-            lab = QtWidgets.QLabel("零件体检")
+            lab = QtWidgets.QLabel(_T('零件体检'))
             lab.setObjectName("section")
             v.addSpacing(6)
             v.addWidget(lab)
-            self.do_health = QtWidgets.QCheckBox("检查壁厚 / 破洞 / 碎块 / 空腔 / 环")
+            self.do_health = QtWidgets.QCheckBox(_T('检查壁厚 / 破洞 / 碎块 / 空腔 / 环'))
             self.do_health.setChecked(True)
-            self.do_health.setToolTip("每个零件单独检查：太薄的地方、没封闭的破洞、独立小碎块、内部气泡、穿通的洞（环）。\n"
-                                      "只放一个零件也能检查。")
+            self.do_health.setToolTip(_T('每个零件单独检查：太薄的地方、没封闭的破洞、独立小碎块、内部气泡、穿通的洞（环）。\n只放一个零件也能检查。'))
             v.addWidget(self.do_health)
             hf = QtWidgets.QFormLayout()
             hf.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             hf.setHorizontalSpacing(12)
             self.min_wall = spin(0.50, 0.05, 5, 0.05, 2)
-            self.min_wall.setToolTip("比这个更薄、并且连成一片的地方会被标出来。\n"
-                                     "光固化打印一般 0.5–0.8 mm；要翻硅胶模生产建议 0.8–1.0 mm。")
-            hf.addRow(flabel("最小壁厚", "比这个更薄的成片区域会被报告"), self.min_wall)
+            self.min_wall.setToolTip(_T('比这个更薄、并且连成一片的地方会被标出来。\n光固化打印一般 0.5–0.8 mm；要翻硅胶模生产建议 0.8–1.0 mm。'))
+            hf.addRow(flabel(_T('最小壁厚'), _T('比这个更薄的成片区域会被报告')), self.min_wall)
             v.addLayout(hf)
             ob = QtWidgets.QHBoxLayout()
-            self.orig_btn = QtWidgets.QPushButton("对比原件…")
-            self.orig_btn.setToolTip("选择改动前的零件所在文件夹（文件名要和现在的一样）。\n"
-                                     "会对比体积变化、改动区域、新出现的环和薄壁。")
+            self.orig_btn = QtWidgets.QPushButton(_T('对比原件…'))
+            self.orig_btn.setToolTip(_T('选择改动前的零件所在文件夹（文件名要和现在的一样）。\n会对比体积变化、改动区域、新出现的环和薄壁。'))
             self.orig_btn.clicked.connect(self.pick_orig)
-            self.orig_clear = QtWidgets.QPushButton("不对比")
+            self.orig_clear = QtWidgets.QPushButton(_T('不对比'))
             self.orig_clear.clicked.connect(lambda: self._set_orig(""))
             ob.addWidget(self.orig_btn, 1)
             ob.addWidget(self.orig_clear)
@@ -1591,12 +1592,12 @@ def main():
             self.orig_lab.setWordWrap(True)
             v.addWidget(self.orig_lab)
             self.orig_dir = ""
-            hw = QtWidgets.QLabel(f"本机 {threads} 线程 · {ram:.0f} GB 内存")
+            hw = QtWidgets.QLabel(_T('本机 {threads} 线程 · {ram:.0f} GB 内存').format(threads=threads, ram=ram))
             hw.setObjectName("hint")
             v.addWidget(hw)
             v.addSpacing(10)
 
-            self.run_btn = QtWidgets.QPushButton("开始检测")
+            self.run_btn = QtWidgets.QPushButton(_T('开始检测'))
             self.run_btn.setObjectName("primary")
             self.run_btn.setCursor(Qt.PointingHandCursor)
             self.run_btn.clicked.connect(self.run_or_cancel)
@@ -1606,7 +1607,7 @@ def main():
             self.prog.setFixedHeight(6)
             self.prog.hide()
             v.addWidget(self.prog)
-            self.status = QtWidgets.QLabel("添加模型后点击“开始检测”")
+            self.status = QtWidgets.QLabel(_T('添加模型后点击“开始检测”'))
             self.status.setObjectName("hint")
             self.status.setWordWrap(True)
             v.addWidget(self.status)
@@ -1622,20 +1623,20 @@ def main():
             # 统计卡片 + 导出
             top = QtWidgets.QHBoxLayout()
             top.setSpacing(10)
-            self.c_pair = StatCard("配合零件对", C["text"])
-            self.c_peg = StatCard("桩位", C["accent"])
-            self.c_bad = StatCard("不合格", C["bad"])
-            self.c_warn = StatCard("需注意", C["warn"])
-            self.c_health = StatCard("零件体检问题", C["warn"])
+            self.c_pair = StatCard(_T('配合零件对'), C["text"])
+            self.c_peg = StatCard(_T('桩位'), C["accent"])
+            self.c_bad = StatCard(_T('不合格'), C["bad"])
+            self.c_warn = StatCard(_T('需注意'), C["warn"])
+            self.c_health = StatCard(_T('零件体检问题'), C["warn"])
             for c in (self.c_pair, self.c_peg, self.c_bad, self.c_warn, self.c_health):
                 top.addWidget(c)
             top.addStretch(1)
             ex = QtWidgets.QVBoxLayout()
             ex.setSpacing(6)
             self.exp_btns = []
-            for text, fn, tip in (("导出报告", self.export_html, "生成 HTML 检测报告并打开"),
-                                  ("导出表格", self.export_csv, "导出 CSV，Excel 可打开"),
-                                  ("导出色图", self.export_heat, "导出带颜色的 OBJ（可导回 ZBrush 当 Polypaint 看）：配合间隙色图 + 有薄壁零件的壁厚色图")):
+            for text, fn, tip in ((_T('导出报告'), self.export_html, _T('生成 HTML 检测报告并打开')),
+                                  (_T('导出表格'), self.export_csv, _T('导出 CSV，Excel 可打开')),
+                                  (_T('导出色图'), self.export_heat, _T('导出带颜色的 OBJ（可导回 ZBrush 当 Polypaint 看）：配合间隙色图 + 有薄壁零件的壁厚色图'))):
                 b = QtWidgets.QPushButton(text)
                 b.setToolTip(tip)
                 b.clicked.connect(fn)
@@ -1653,7 +1654,7 @@ def main():
             # 过滤
             fl = QtWidgets.QHBoxLayout()
             self.seg = QtWidgets.QButtonGroup(self)
-            for i, (key, text) in enumerate((("all", "全部"), ("problem", "只看问题"), ("peg", "只看桩位"))):
+            for i, (key, text) in enumerate((("all", _T('全部')), ("problem", _T('只看问题')), ("peg", _T('只看桩位')))):
                 b = QtWidgets.QPushButton(text)
                 b.setObjectName("seg")
                 b.setCheckable(True)
@@ -1663,18 +1664,14 @@ def main():
                 fl.addWidget(b)
             fl.addSpacing(10)
             self.search_box = QtWidgets.QLineEdit()
-            self.search_box.setPlaceholderText("按零件名筛选…")
+            self.search_box.setPlaceholderText(_T('按零件名筛选…'))
             self.search_box.setClearButtonEnabled(True)
             self.search_box.setMaximumWidth(260)
             self.search_box.textChanged.connect(self._fill_tree)
             fl.addWidget(self.search_box)
             fl.addStretch(1)
             legend = QtWidgets.QLabel(
-                f"<span style='color:{C['bad']}'>●</span> 干涉 &nbsp; <span style='color:{C['warn']}'>●</span> 过紧 &nbsp;"
-                f"<span style='color:{C['ok']}'>●</span> 合适 &nbsp; <span style='color:#5b8cff'>●</span> 过松 &nbsp;"
-                f"<span style='color:#c83ce6'>●</span> 倒扣 &nbsp; <span style='color:#ff33d9'>●</span> 桩穿出 &nbsp;"
-                f"<span style='color:#ffd000'>●</span> 孔壁薄 &nbsp;&nbsp;"
-                f"<span style='color:{C['faint']}'>间隙均为单边值，单位 mm</span>")
+                _T("<span style='color:{0}'>●</span> 干涉 &nbsp; <span style='color:{1}'>●</span> 过紧 &nbsp;<span style='color:{2}'>●</span> 合适 &nbsp; <span style='color:#5b8cff'>●</span> 过松 &nbsp;<span style='color:#c83ce6'>●</span> 倒扣 &nbsp; <span style='color:#ff33d9'>●</span> 桩穿出 &nbsp;<span style='color:#ffd000'>●</span> 孔壁薄 &nbsp;&nbsp;<span style='color:{3}'>间隙均为单边值，单位 mm</span>").format(C['bad'], C['warn'], C['ok'], C['faint']))
             legend.setObjectName("muted")
             fl.addWidget(legend)
             v.addLayout(fl)
@@ -1683,7 +1680,7 @@ def main():
             split = QtWidgets.QSplitter(Qt.Horizontal)
             split.setHandleWidth(10)
             self.tree = QtWidgets.QTreeWidget()
-            cols = ["零件对 / 区域", "结论", "类型", "直径", "最小", "平均", "最大", "偏心", "端部"]
+            cols = [_T('零件对 / 区域'), _T('结论'), _T('类型'), ("Dia." if i18n.LANG == "en" else _T('直径')), _T('最小'), _T('平均'), _T('最大'), _T('偏心'), _T('端部')]
             self.tree.setColumnCount(len(cols))
             self.tree.setHeaderLabels(cols)
             self.tree.setAlternatingRowColors(True)
@@ -1694,7 +1691,7 @@ def main():
             hd.setMinimumSectionSize(40)
             hd.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
             hd.setSectionResizeMode(1, QtWidgets.QHeaderView.Interactive)
-            hd.resizeSection(1, 200)
+            hd.resizeSection(1, {"zh": 200, "en": 252}.get(i18n.LANG, 230))
             for i in range(2, len(cols)):
                 hd.setSectionResizeMode(i, QtWidgets.QHeaderView.Fixed)
                 hd.resizeSection(i, 58)
@@ -1713,27 +1710,27 @@ def main():
             self.viewer.setMinimumHeight(260)
             dv.addWidget(self.viewer, 3)
             vb = QtWidgets.QHBoxLayout()
-            self.show_b = QtWidgets.QCheckBox("显示对面零件")
+            self.show_b = QtWidgets.QCheckBox(_T('显示对面零件'))
             self.show_b.setChecked(True)
             self.show_b.toggled.connect(self._toggle_b)
             vb.addWidget(self.show_b)
             vb.addStretch(1)
-            self.fix_btn = QtWidgets.QPushButton("自动切分修复…")
-            self.fix_btn.setToolTip("按两件接缝拟合的平面重新切分（不是普通布尔），给出候选切面并复验")
+            self.fix_btn = QtWidgets.QPushButton(_T('自动切分修复…'))
+            self.fix_btn.setToolTip(_T('按两件接缝拟合的平面重新切分（不是普通布尔），给出候选切面并复验'))
             self.fix_btn.clicked.connect(self.open_fix)
             self.fix_btn.hide()
             vb.addWidget(self.fix_btn)
-            self.tol_btn = QtWidgets.QPushButton("调整公差…")
-            self.tol_btn.setToolTip("把桩位的单边间隙调到目标值（缩桩或扩孔），复验后导出新零件")
+            self.tol_btn = QtWidgets.QPushButton(_T('调整公差…'))
+            self.tol_btn.setToolTip(_T('把桩位的单边间隙调到目标值（缩桩或扩孔），复验后导出新零件'))
             self.tol_btn.clicked.connect(self.open_tol)
             self.tol_btn.hide()
             vb.addWidget(self.tol_btn)
-            self.thick_btn = QtWidgets.QPushButton("布料增厚…")
-            self.thick_btn.setToolTip("把这个零件薄于目标厚度的布料加厚：先推背面，推不够再补正面，推完复查装配")
+            self.thick_btn = QtWidgets.QPushButton(_T('布料增厚…'))
+            self.thick_btn.setToolTip(_T('把这个零件薄于目标厚度的布料加厚：先推背面，推不够再补正面，推完复查装配'))
             self.thick_btn.clicked.connect(self.open_thick)
             self.thick_btn.hide()
             vb.addWidget(self.thick_btn)
-            reset = QtWidgets.QPushButton("重置视角")
+            reset = QtWidgets.QPushButton(_T('重置视角'))
             reset.setObjectName("link")
             reset.clicked.connect(self._reset_view)
             vb.addWidget(reset)
@@ -1750,7 +1747,7 @@ def main():
 
             # 日志抽屉
             lb = QtWidgets.QHBoxLayout()
-            self.log_btn = QtWidgets.QPushButton("▸ 运行日志")
+            self.log_btn = QtWidgets.QPushButton(_T('▸ 运行日志'))
             self.log_btn.setObjectName("link")
             self.log_btn.clicked.connect(self._toggle_log)
             lb.addWidget(self.log_btn)
@@ -1781,8 +1778,8 @@ def main():
             self.min_wall.setValue(float(q.value("min_wall", 0.5)))
             self.do_pegwall.setChecked(q.value("pegwall", "true") == "true")
             self.peg_wall.setValue(float(q.value("peg_wall", 1.5)))
-            self.perf.setCurrentText(str(q.value("perf", perf.DEFAULT)))
-            self.gpu.setCurrentText(str(q.value("gpu", perf.GPU_DEFAULT)))
+            self.perf.setCurrentIndex(max(self.perf.findData(str(q.value("perf", perf.DEFAULT))), 0))
+            self.gpu.setCurrentIndex(max(self.gpu.findData(str(q.value("gpu", perf.GPU_DEFAULT))), 0))
             self._unit_changed()
 
         def _save(self):
@@ -1800,11 +1797,32 @@ def main():
             q.setValue("min_wall", self.min_wall.value())
             q.setValue("pegwall", "true" if self.do_pegwall.isChecked() else "false")
             q.setValue("peg_wall", self.peg_wall.value())
-            q.setValue("perf", self.perf.currentText())
-            q.setValue("gpu", self.gpu.currentText())
+            q.setValue("perf", self.perf.currentData())
+            q.setValue("gpu", self.gpu.currentData())
+
+        def _lang_changed(self, _i):
+            code = self.lang.currentData() or ""
+            i18n.save_lang(code)
+            new = code or i18n.system_lang()
+            if new == i18n.LANG:
+                return
+            msg = {"zh": "界面语言已更改，重启 PegCheck 后生效。现在重启吗？",
+                   "en": "The interface language will change after PegCheck restarts. Restart now?",
+                   "ja": "表示言語は PegCheck の再起動後に切り替わります。今すぐ再起動しますか？"}[new]
+            if QtWidgets.QMessageBox.question(self, APP_NAME, msg) != QtWidgets.QMessageBox.Yes:
+                return
+            if self.thread is not None:
+                return
+            os.environ["PEGCHECK_LANG"] = new
+            # 打包版：新进程不能沿用本进程的临时解压目录（本进程退出就被删），否则新进程启动即报错
+            os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+            args = sys.argv[1:] if getattr(sys, "frozen", False) else [os.path.abspath(sys.argv[0])] + sys.argv[1:]
+            self._save()
+            if QtCore.QProcess.startDetached(sys.executable, args):
+                QtWidgets.QApplication.quit()
 
         def pick_orig(self):
-            d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择改动前的零件文件夹", self.qs.value("lastdir", ""))
+            d = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择改动前的零件文件夹'), self.qs.value("lastdir", ""))
             if d:
                 self._set_orig(d)
 
@@ -1816,8 +1834,8 @@ def main():
             names = {os.path.splitext(os.path.basename(p))[0].lower() for p in self.files}
             have = [n for n in os.listdir(d) if n.lower().endswith(core.SUPPORTED_EXT)
                     and os.path.splitext(n)[0].lower() in names]
-            self.orig_lab.setText(f"对比原件：{d}\n找到 {len(have)} 个同名文件" +
-                                  ("" if self.files else "（先添加现在的零件，名字一样的才会对比）"))
+            self.orig_lab.setText(_T('对比原件：{d}\n找到 {0} 个同名文件').format(len(have), d=d) +
+                                  ("" if self.files else _T('（先添加现在的零件，名字一样的才会对比）')))
 
         def _unit_changed(self, *_):
             val = UNITS[self.unit.currentIndex()][1]
@@ -1857,7 +1875,7 @@ def main():
             if self.orig_dir:
                 self._set_orig(self.orig_dir)
             if paths and not added:
-                self.status.setText("没有可用的模型文件（支持 STL / OBJ / PLY / 3MF / GLB）")
+                self.status.setText(_T('没有可用的模型文件（支持 STL / OBJ / PLY / 3MF / GLB）'))
 
         def _add_file(self, p):
             if not (os.path.isfile(p) and p.lower().endswith(core.SUPPORTED_EXT)) or p in self.files:
@@ -1871,18 +1889,18 @@ def main():
             return 1
 
         def _count(self):
-            self.count_lab.setText(f"{len(self.files)} 个")
+            self.count_lab.setText(_T('{0} 个').format(len(self.files)))
 
         def pick_files(self):
             start = self.qs.value("lastdir", "")
             paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
-                self, "选择模型", start, "3D 模型 (" + " ".join("*" + e for e in core.SUPPORTED_EXT) + ");;全部 (*.*)")
+                self, _T('选择模型'), start, _T('3D 模型 (') + " ".join("*" + e for e in core.SUPPORTED_EXT) + _T(');;全部 (*.*)'))
             if paths:
                 self.qs.setValue("lastdir", os.path.dirname(paths[0]))
                 self.add_paths(paths)
 
         def pick_folder(self):
-            d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择放模型的文件夹", self.qs.value("lastdir", ""))
+            d = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择放模型的文件夹'), self.qs.value("lastdir", ""))
             if d:
                 self.qs.setValue("lastdir", d)
                 self.add_paths([d])
@@ -1904,7 +1922,7 @@ def main():
 
         def open_replay(self):
             if not self.files:
-                self.status.setText("请先在左侧添加模型，再选择装配零件。")
+                self.status.setText(_T('请先在左侧添加模型，再选择装配零件。'))
                 return
             from replay_dialog import ReplayDialog
             key = self.model_key()
@@ -1923,23 +1941,23 @@ def main():
                               do_health=self.do_health.isChecked(), min_wall=self.min_wall.value(),
                               do_undercut=self.do_undercut.isChecked(),
                               do_pegwall=self.do_pegwall.isChecked(), peg_min_wall=self.peg_wall.value(),
-                              perf_mode=self.perf.currentText(), gpu_mode=self.gpu.currentText())
+                              perf_mode=self.perf.currentData(), gpu_mode=self.gpu.currentData())
             if s.tol_min > s.tol_max:
-                QtWidgets.QMessageBox.warning(self, APP_TITLE, "间隙下限不能大于上限。")
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, _T('间隙下限不能大于上限。'))
                 return None
             if s.search <= s.tol_max:
-                QtWidgets.QMessageBox.warning(self, APP_TITLE, "搜索半径要大于间隙上限。")
+                QtWidgets.QMessageBox.warning(self, APP_TITLE, _T('搜索半径要大于间隙上限。'))
                 return None
             return s
 
         def run_or_cancel(self):
             if self.worker:
                 self.worker.cancel = True
-                self.run_btn.setText("正在取消…")
+                self.run_btn.setText(_T('正在取消…'))
                 self.run_btn.setEnabled(False)
                 return
             if not self.files:
-                self.status.setText("请先添加模型文件（可直接拖进左侧列表）")
+                self.status.setText(_T('请先添加模型文件（可直接拖进左侧列表）'))
                 return
             s = self._read_settings()
             if not s:
@@ -1957,7 +1975,7 @@ def main():
             self.log.clear()
             self.prog.setRange(0, 0)
             self.prog.show()
-            self.run_btn.setText("取消检测")
+            self.run_btn.setText(_T('取消检测'))
             self.run_btn.setProperty("running", True)
             self.run_btn.style().polish(self.run_btn)
             self.thread = QtCore.QThread()
@@ -1977,20 +1995,20 @@ def main():
             self.thread = self.worker = None
             self.prog.hide()
             self.run_btn.setEnabled(True)
-            self.run_btn.setText("开始检测")
+            self.run_btn.setText(_T('开始检测'))
             self.run_btn.setProperty("running", False)
             self.run_btn.style().polish(self.run_btn)
 
         def _log(self, m):
             self.log.appendPlainText(m)
-            if m.startswith("已读取"):
+            if i18n.startswith(m, "已读取"):
                 self.status.setText(m)
 
         def _progress(self, k, n, t):
             if n:
                 self.prog.setRange(0, n)
                 self.prog.setValue(k)
-                self.status.setText(f"检测中 {k}/{n} · {t}")
+                self.status.setText(_T('检测中 {k}/{n} · {t}').format(k=k, n=n, t=t))
             else:
                 self.status.setText(t)
 
@@ -2003,15 +2021,14 @@ def main():
             for b in self.exp_btns:
                 b.setEnabled(bool(results) or bool(self.healths))
             nh = sum(i.level in ("bad", "warn") for h in self.healths for i in h.issues)
-            htxt = f"，零件体检 {nh} 项需注意" if self.healths else ""
+            htxt = _T('，零件体检 {nh} 项需注意').format(nh=nh) if self.healths else ""
             if not results and not self.healths:
-                self.status.setText("没有找到互相配合的零件。检查单位是否正确、零件是否摆在组装位置。")
+                self.status.setText(_T('没有找到互相配合的零件。检查单位是否正确、零件是否摆在组装位置。'))
             elif not results:
-                self.status.setText(f"没有互相配合的零件对{htxt}。点击结果查看 3D。")
+                self.status.setText(_T('没有互相配合的零件对{htxt}。点击结果查看 3D。').format(htxt=htxt))
             else:
                 nb = sum(r.level == "bad" for p in results for r in p.regions)
-                self.status.setText(f"完成：{len(results)} 组配合，{sum(len(p.pegs) for p in results)} 个桩位，"
-                                    f"{nb} 处不合格{htxt}。点击结果查看 3D 和修改建议。")
+                self.status.setText(_T('完成：{0} 组配合，{1} 个桩位，{nb} 处不合格{htxt}。点击结果查看 3D 和修改建议。').format(len(results), sum(len(p.pegs) for p in results), nb=nb, htxt=htxt))
                 first = self.tree.topLevelItem(0)
                 if first:
                     self.tree.setCurrentItem(first.child(0) or first)
@@ -2061,7 +2078,7 @@ def main():
 
         def _failed(self, msg):
             self._finish_run()
-            self.status.setText("检测出错，展开“运行日志”查看详情" if "Traceback" in msg else msg)
+            self.status.setText(_T('检测出错，展开“运行日志”查看详情') if "Traceback" in msg else msg)
             if "Traceback" in msg:
                 self.log.appendPlainText(msg)
                 if self.log.isHidden():
@@ -2105,19 +2122,19 @@ def main():
                 lv = pr.worst_level
                 npeg = len(pr.pegs)
                 nbad = sum(r.level == "bad" for r in pr.regions)
-                state = f"{nbad} 处不合格" if nbad else LEVEL_TEXT[lv]
-                top = QtWidgets.QTreeWidgetItem([f"{pr.a.name}  ↔  {pr.b.name}     ·  {state}  ·  {npeg} 个桩位"])
+                state = _T('{nbad} 处不合格').format(nbad=nbad) if nbad else LEVEL_TEXT[lv]
+                top = QtWidgets.QTreeWidgetItem([_T('{pr_a_name}  ↔  {pr_b_name}     ·  {state}  ·  {npeg} 个桩位').format(pr_a_name=pr.a.name, pr_b_name=pr.b.name, state=state, npeg=npeg)])
                 top.setIcon(0, dot_icon(C[lv]))
                 f = top.font(0)
                 f.setBold(True)
                 top.setFont(0, f)
                 top.setData(0, Qt.UserRole, (pi, None))
-                top.setToolTip(0, f"{pr.a.name} ↔ {pr.b.name}：{state}，{npeg} 个桩位")
+                top.setToolTip(0, _T('{pr_a_name} ↔ {pr_b_name}：{state}，{npeg} 个桩位').format(pr_a_name=pr.a.name, pr_b_name=pr.b.name, state=state, npeg=npeg))
                 self.tree.addTopLevelItem(top)
                 top.setFirstColumnSpanned(True)
                 for ri, r in regs:
-                    kind = f"{r.kind}{r.index}" if r.kind not in ("反向干涉", "倒扣") else r.kind
-                    typ = r.gender or ("切面" if r.kind == "贴合面" else r.feats.get("peg", ""))
+                    kind = f"{_T(r.kind)}{r.index}" if r.kind not in ("反向干涉", "倒扣") else _T(r.kind)
+                    typ = _T(r.gender) or (_T('切面') if r.kind == "贴合面" else r.feats.get("peg", ""))
                     it = QtWidgets.QTreeWidgetItem([kind, r.verdict, typ, fmt(r.diameter, 2), fmt(r.gap_min),
                                                     fmt(r.gap_mean), fmt(r.gap_max), fmt(r.ecc), fmt(r.end_gap)])
                     it.setIcon(0, dot_icon(C[r.level], 10))
@@ -2143,10 +2160,9 @@ def main():
                 nw = sum(i.level in ("bad", "warn") for i in h.issues)
                 cmp = ""
                 if h.compare:
-                    cmp = f"  ·  体积 {h.compare['dvol']:+.1f}%"
-                state = f"{nw} 项需注意" if nw else ("正常" if lv == "ok" else "仅提示")
-                top = QtWidgets.QTreeWidgetItem([f"零件体检：{h.name}     ·  {state}  ·  {h.volume:,.0f} mm³"
-                                                 f"（树脂约 {h.resin_g:.1f} g）{cmp}"])
+                    cmp = _T('  ·  体积 {0:+.1f}%').format(h.compare['dvol'])
+                state = _T('{nw} 项需注意').format(nw=nw) if nw else (_T('正常') if lv == "ok" else _T('仅提示'))
+                top = QtWidgets.QTreeWidgetItem([_T('零件体检：{h_name}     ·  {state}  ·  {h_volume:,.0f} mm³（树脂约 {h_resin_g:.1f} g）{cmp}').format(h_name=h.name, state=state, h_volume=h.volume, h_resin_g=h.resin_g, cmp=cmp)])
                 top.setIcon(0, dot_icon(C[lv if lv in C else "ok"]))
                 f = top.font(0)
                 f.setBold(True)
@@ -2156,7 +2172,7 @@ def main():
                 top.setFirstColumnSpanned(True)
                 for ii, i in items:
                     val = fmt(i.value, 2) if i.kind == "薄壁" else ""
-                    it = QtWidgets.QTreeWidgetItem([i.kind, i.verdict, "新" if i.is_new else "", "", val, "", "", "", ""])
+                    it = QtWidgets.QTreeWidgetItem([_T(i.kind), i.verdict, _T('新') if i.is_new else "", "", val, "", "", "", ""])
                     it.setIcon(0, dot_icon(C[i.level], 10))
                     it.setForeground(1, QtGui.QColor(C[i.level]))
                     it.setToolTip(1, i.verdict)
@@ -2261,105 +2277,81 @@ def main():
         def _toggle_log(self):
             vis = self.log.isHidden()
             self.log.setVisible(vis)
-            self.log_btn.setText(("▾" if vis else "▸") + " 运行日志")
+            self.log_btn.setText(("▾" if vis else "▸") + _T(' 运行日志'))
 
         # ---------------- 详情 HTML
         def _empty_detail(self):
-            return (f"<div style='color:{C['muted']}; line-height:160%'>"
-                    "<b style='color:#e7e9ec'>使用步骤</b><br>"
-                    "1. 在 ZBrush 里保持零件组装好的位置，每个 SubTool 导出一个 STL / OBJ<br>"
-                    "2. 拖进左侧列表，确认单位和间隙范围<br>"
-                    "3. 点“开始检测”，然后点结果查看 3D 和修改建议</div>")
+            return (_T("<div style='color:{0}; line-height:160%'><b style='color:#e7e9ec'>使用步骤</b><br>1. 在 ZBrush 里保持零件组装好的位置，每个 SubTool 导出一个 STL / OBJ<br>2. 拖进左侧列表，确认单位和间隙范围<br>3. 点“开始检测”，然后点结果查看 3D 和修改建议</div>").format(C['muted']))
 
         def _pair_html(self, pr):
             lv = pr.worst_level
             n = {k: sum(r.level == k for r in pr.regions) for k in ("bad", "warn", "ok", "info")}
-            return (f"<div style='line-height:165%'><span style='font-size:15px; font-weight:700'>{pr.a.name} ↔ {pr.b.name}</span><br>"
-                    f"<span style='color:{C[lv]}'>● {LEVEL_TEXT[lv]}</span>&nbsp;&nbsp;"
-                    f"<span style='color:{C['muted']}'>{len(pr.pegs)} 个桩位 · {n['bad']} 不合格 · {n['warn']} 需注意 · "
-                    f"{n['ok']} 合适</span><br>"
-                    + (f"<span style='color:{C['ok']}'>无倒扣：{pr.a.name} 可沿 ({pr.pull[0]:.2f}, {pr.pull[1]:.2f}, "
-                       f"{pr.pull[2]:.2f}) 直线拔出</span><br>" if pr.pull else "") +
-                    f"<span style='color:{C['faint']}'>3D 中着色的是 {pr.a.name} 的配合区域，半透明的是 {pr.b.name}。"
-                    f"展开这一组可逐个查看桩位。</span></div>")
+            return (_T("<div style='line-height:165%'><span style='font-size:15px; font-weight:700'>{pr_a_name} ↔ {pr_b_name}</span><br><span style='color:{0}'>● {1}</span>&nbsp;&nbsp;<span style='color:{2}'>{3} 个桩位 · {4} 不合格 · {5} 需注意 · {6} 合适</span><br>").format(C[lv], LEVEL_TEXT[lv], C['muted'], len(pr.pegs), n['bad'], n['warn'], n['ok'], pr_a_name=pr.a.name, pr_b_name=pr.b.name)
+                    + (_T("<span style='color:{0}'>无倒扣：{pr_a_name} 可沿 ({1:.2f}, {2:.2f}, {3:.2f}) 直线拔出</span><br>").format(C['ok'], pr.pull[0], pr.pull[1], pr.pull[2], pr_a_name=pr.a.name) if pr.pull else "") +
+                    _T("<span style='color:{0}'>3D 中着色的是 {pr_a_name} 的配合区域，半透明的是 {pr_b_name}。展开这一组可逐个查看桩位。</span></div>").format(C['faint'], pr_a_name=pr.a.name, pr_b_name=pr.b.name))
 
         def _region_html(self, pr, r):
             s = self.settings
-            title = f"{r.kind}{r.index}" if r.kind not in ("反向干涉", "倒扣") else r.kind
+            title = f"{_T(r.kind)}{r.index}" if r.kind not in ("反向干涉", "倒扣") else _T(r.kind)
             rows = []
             if r.kind == "桩位":
-                rows = [("类型", f"{pr.a.name} 上是{r.gender}"), ("直径", f"{fmt(r.diameter, 2)} mm"),
-                        ("单边间隙", f"最小 {fmt(r.gap_min)} · 平均 <b>{fmt(r.gap_mean)}</b> · 最大 {fmt(r.gap_max)} mm"),
-                        ("直径间隙", f"约 {fmt(2 * r.gap_mean if r.gap_mean is not None else None)} mm"),
-                        ("偏心", f"{fmt(r.ecc)} mm"), ("端部间隙", f"{fmt(r.end_gap)} mm"),
-                        ("目标", f"单边 {s.tol_min:.2f}–{s.tol_max:.2f} mm")]
+                rows = [(_T('类型'), _T('{pr_a_name} 上是{r_gender}').format(pr_a_name=pr.a.name, r_gender=_T(r.gender))), (_T('直径'), f"{fmt(r.diameter, 2)} mm"),
+                        (_T('单边间隙'), _T('最小 {0} · 平均 <b>{1}</b> · 最大 {2} mm').format(fmt(r.gap_min), fmt(r.gap_mean), fmt(r.gap_max))),
+                        (_T('直径间隙'), _T('约 {0} mm').format(fmt(2 * r.gap_mean if r.gap_mean is not None else None))),
+                        (_T('偏心'), f"{fmt(r.ecc)} mm"), (_T('端部间隙'), f"{fmt(r.end_gap)} mm"),
+                        (_T('目标'), _T('单边 {s_tol_min:.2f}–{s_tol_max:.2f} mm').format(s_tol_min=s.tol_min, s_tol_max=s.tol_max))]
             elif r.kind == "倒扣":
-                rows = [("挡住量", f"约 {r.feats['depth']:.2f} mm"), ("挡住面积", f"{r.area:.1f} mm²")]
+                rows = [(_T('挡住量'), _T('约 {0:.2f} mm').format(r.feats['depth'])), (_T('挡住面积'), f"{r.area:.1f} mm²")]
             elif r.kind == "桩位穿出":
-                rows = [("桩", f"{r.feats['male']} 的{r.feats['peg']}"), ("露出面积", f"{r.area:.1f} mm²"),
-                        ("伸出表面", f"约 {r.feats['out']:.2f} mm")]
+                rows = [(_T('桩'), _T('{0} 的{1}').format(r.feats['male'], r.feats['peg'])), (_T('露出面积'), f"{r.area:.1f} mm²"),
+                        (_T('伸出表面'), _T('约 {0:.2f} mm').format(r.feats['out']))]
             elif r.kind == "孔壁过薄":
-                rows = [("孔", f"{r.feats['host']} 上，配 {r.feats['peg']}"), ("最薄", f"<b>{r.feats['wall']:.2f}</b> mm"),
-                        ("要求", f"≥ {s.peg_min_wall:.1f} mm"), ("薄区面积", f"{r.area:.1f} mm²")]
+                rows = [(_T('孔'), _T('{0} 上，配 {1}').format(r.feats['host'], r.feats['peg'])), (_T('最薄'), f"<b>{r.feats['wall']:.2f}</b> mm"),
+                        (_T('要求'), f"≥ {s.peg_min_wall:.1f} mm"), (_T('薄区面积'), f"{r.area:.1f} mm²")]
             elif r.gap_min is not None:
-                rows = [("间隙", f"最小 {fmt(r.gap_min)} · 平均 {fmt(r.gap_mean)} · 最大 {fmt(r.gap_max)} mm"),
-                        ("面积", f"{r.area:.1f} mm²")]
+                rows = [(_T('间隙'), _T('最小 {0} · 平均 {1} · 最大 {2} mm').format(fmt(r.gap_min), fmt(r.gap_mean), fmt(r.gap_max))),
+                        (_T('面积'), f"{r.area:.1f} mm²")]
             tr = "".join(f"<tr><td style='color:{C['muted']}; padding:2px 14px 2px 0'>{k}</td><td>{v}</td></tr>"
                          for k, v in rows)
             tips = "".join(f"<li style='margin-bottom:4px'>{t}</li>" for t in advice(r, s))
             pos = ", ".join(f"{x:.2f}" for x in r.center)
-            return (f"<div style='line-height:160%'>"
-                    f"<span style='font-size:15px; font-weight:700'>{title}</span>&nbsp;&nbsp;"
-                    f"<span style='color:{C[r.level]}; font-weight:600'>● {r.verdict}</span><br>"
-                    f"<span style='color:{C['faint']}'>{pr.a.name} ↔ {pr.b.name} · 位置 ({pos})</span>"
-                    f"<div style='margin-top:8px; color:{C['muted']}; font-weight:600'>建议</div>"
-                    f"<ul style='margin-top:2px; margin-left:-20px'>{tips}</ul>"
-                    f"<table style='margin-top:4px'>{tr}</table></div>")
+            return (_T("<div style='line-height:160%'><span style='font-size:15px; font-weight:700'>{title}</span>&nbsp;&nbsp;<span style='color:{0}; font-weight:600'>● {r_verdict}</span><br><span style='color:{1}'>{pr_a_name} ↔ {pr_b_name} · 位置 ({pos})</span><div style='margin-top:8px; color:{2}; font-weight:600'>建议</div><ul style='margin-top:2px; margin-left:-20px'>{tips}</ul><table style='margin-top:4px'>{tr}</table></div>").format(C[r.level], C['faint'], C['muted'], title=title, r_verdict=r.verdict, pr_a_name=pr.a.name, pr_b_name=pr.b.name, pos=pos, tips=tips, tr=tr))
 
         def _health_html(self, h):
             s = self.settings
             lv = h.worst_level
-            rows = [("体积", f"{h.volume:,.1f} mm³ · 树脂约 {h.resin_g:.1f} g"),
-                    ("表面积", f"{h.area:,.0f} mm²"),
-                    ("结构", f"{h.shells} 个壳 · {h.holes} 处破洞 · {h.genus} 个环（穿通的洞）"),
-                    ("封闭", "是" if h.watertight else "否")]
+            rows = [(_T('体积'), _T('{h_volume:,.1f} mm³ · 树脂约 {h_resin_g:.1f} g').format(h_volume=h.volume, h_resin_g=h.resin_g)),
+                    (_T('表面积'), f"{h.area:,.0f} mm²"),
+                    (_T('结构'), _T('{h_shells} 个壳 · {h_holes} 处破洞 · {h_genus} 个环（穿通的洞）').format(h_shells=h.shells, h_holes=h.holes, h_genus=h.genus)),
+                    (_T('封闭'), _T('是') if h.watertight else _T('否'))]
             if h.compare:
                 c = h.compare
-                rows += [("对比原件", f"体积 {c['vol0']:,.1f} → {c['vol1']:,.1f} mm³（{c['dvol']:+.1f}%）"),
-                         ("改动", f"约 {c['changed_area']:,.0f} mm² 表面，最远移动 {c['max_move']:.2f} mm"),
-                         ("环", f"{c['genus0']} → {c['genus1']}")]
+                rows += [(_T('对比原件'), _T('体积 {0:,.1f} → {1:,.1f} mm³（{2:+.1f}%）').format(c['vol0'], c['vol1'], c['dvol'])),
+                         (_T('改动'), _T('约 {0:,.0f} mm² 表面，最远移动 {1:.2f} mm').format(c['changed_area'], c['max_move'])),
+                         (_T('环'), f"{c['genus0']} → {c['genus1']}")]
             tr = "".join(f"<tr><td style='color:{C['muted']}; padding:2px 14px 2px 0'>{k}</td><td>{v}</td></tr>"
                          for k, v in rows)
-            lvt = {"ok": "正常", "info": "仅提示", "warn": "需注意", "bad": "不合格"}[lv]
-            return (f"<div style='line-height:165%'><span style='font-size:15px; font-weight:700'>{h.name}</span>&nbsp;&nbsp;"
-                    f"<span style='color:{C[lv if lv in C else 'ok']}'>● {lvt}</span>"
-                    f"<table style='margin-top:6px'>{tr}</table>"
-                    f"<div style='color:{C['faint']}; margin-top:6px'>3D 颜色：红 = 薄于 {s.min_wall * 0.5:.2f} mm，"
-                    f"橙 = 薄于 {s.min_wall:.2f} mm" + ("，蓝灰 = 和原件相比改动过的地方" if h.compare else "") +
-                    "。展开这一项可逐个定位问题。</div></div>")
+            lvt = {"ok": _T('正常'), "info": _T('仅提示'), "warn": _T('需注意'), "bad": _T('不合格')}[lv]
+            return (_T("<div style='line-height:165%'><span style='font-size:15px; font-weight:700'>{h_name}</span>&nbsp;&nbsp;<span style='color:{0}'>● {lvt}</span><table style='margin-top:6px'>{tr}</table><div style='color:{1}; margin-top:6px'>3D 颜色：红 = 薄于 {2:.2f} mm，橙 = 薄于 {s_min_wall:.2f} mm").format(C[lv if lv in C else 'ok'], C['faint'], s.min_wall * 0.5, h_name=h.name, lvt=lvt, tr=tr, s_min_wall=s.min_wall) + (_T('，蓝灰 = 和原件相比改动过的地方') if h.compare else "") +
+                    _T('。展开这一项可逐个定位问题。</div></div>'))
 
         def _issue_html(self, h, i):
             tips = {
-                "薄壁": "这里比设定的最小壁厚还薄，打印后容易断、去支撑或打磨时会碰坏；翻硅胶模时容易撕模、灌不满。"
-                       "可以在 ZBrush 里加厚、把锋利的边修圆，或者改成一体不分件。",
-                "破洞": "网格这里没有封闭。切片软件可能自动补洞也可能出错，最好在 ZBrush 里 Close Holes 或 DynaMesh。",
-                "碎块": "和主体不相连的小碎片，打印时会掉进料槽或成为废料。确认不需要的话删掉。",
-                "内部空腔": "零件内部有一个封闭的空腔（气泡）。光固化打印时里面会残留液态树脂，可能鼓包开裂；需要的话开排液孔或填实。",
-                "反向壳": "一个法线朝里的独立壳，切片软件可能把它当成负体积。通常是残留的多余网格，确认后删掉。",
-                "新增环": "和原件相比多出了穿通的洞或圈，通常是切削切穿了薄的地方。翻模时需要额外分模线或型芯，打印没问题但要确认外观是否接受。",
-                "体积变化": "和原件相比体积变化很大，说明切掉或补上了不少材料，建议在 ZBrush 里叠在原件上目视对比。",
-                "零厚度接触": "两个表面只在一点或一条线上贴住（零厚度）。多数切片软件能处理，个别会报非流形错误。",
-                "非流形边": "有边被三个以上的面共用，切片软件可能出错。",
+                "薄壁": _T('这里比设定的最小壁厚还薄，打印后容易断、去支撑或打磨时会碰坏；翻硅胶模时容易撕模、灌不满。可以在 ZBrush 里加厚、把锋利的边修圆，或者改成一体不分件。'),
+                "破洞": _T('网格这里没有封闭。切片软件可能自动补洞也可能出错，最好在 ZBrush 里 Close Holes 或 DynaMesh。'),
+                "碎块": _T('和主体不相连的小碎片，打印时会掉进料槽或成为废料。确认不需要的话删掉。'),
+                "内部空腔": _T('零件内部有一个封闭的空腔（气泡）。光固化打印时里面会残留液态树脂，可能鼓包开裂；需要的话开排液孔或填实。'),
+                "反向壳": _T('一个法线朝里的独立壳，切片软件可能把它当成负体积。通常是残留的多余网格，确认后删掉。'),
+                "新增环": _T('和原件相比多出了穿通的洞或圈，通常是切削切穿了薄的地方。翻模时需要额外分模线或型芯，打印没问题但要确认外观是否接受。'),
+                "体积变化": _T('和原件相比体积变化很大，说明切掉或补上了不少材料，建议在 ZBrush 里叠在原件上目视对比。'),
+                "零厚度接触": _T('两个表面只在一点或一条线上贴住（零厚度）。多数切片软件能处理，个别会报非流形错误。'),
+                "非流形边": _T('有边被三个以上的面共用，切片软件可能出错。'),
             }
             pos = ", ".join(f"{x:.2f}" for x in i.center)
             extra = ""
             if i.kind == "薄壁":
-                extra = f"<br>最薄约 <b>{fmt(i.value, 2)}</b> mm · 面积约 {i.area:.1f} mm²"
-            return (f"<div style='line-height:160%'><span style='font-size:15px; font-weight:700'>{i.kind}</span>&nbsp;&nbsp;"
-                    f"<span style='color:{C[i.level]}; font-weight:600'>● {i.verdict}</span><br>"
-                    f"<span style='color:{C['faint']}'>{h.name} · 位置 ({pos})</span>{extra}"
-                    f"<div style='margin-top:8px; color:{C['muted']}; font-weight:600'>说明</div>"
-                    f"<div>{tips.get(i.kind, '')}</div></div>")
+                extra = _T('<br>最薄约 <b>{0}</b> mm · 面积约 {i_area:.1f} mm²').format(fmt(i.value, 2), i_area=i.area)
+            return (_T("<div style='line-height:160%'><span style='font-size:15px; font-weight:700'>{i_kind}</span>&nbsp;&nbsp;<span style='color:{0}; font-weight:600'>● {i_verdict}</span><br><span style='color:{1}'>{h_name} · 位置 ({pos})</span>{extra}<div style='margin-top:8px; color:{2}; font-weight:600'>说明</div><div>{3}</div></div>").format(C[i.level], C['faint'], C['muted'], tips.get(i.kind, ''), i_kind=_T(i.kind), i_verdict=i.verdict, h_name=h.name, pos=pos, extra=extra))
 
         # ---------------- 倒扣自动修复
         def open_fix(self, auto=None):
@@ -2396,28 +2388,28 @@ def main():
 
         # ---------------- 导出
         def export_html(self):
-            p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "导出报告", "桩位公差报告.html", "HTML (*.html)")
+            p, _ = QtWidgets.QFileDialog.getSaveFileName(self, _T('导出报告'), _T('桩位公差报告.html'), "HTML (*.html)")
             if p:
                 core.export_html(self.results, self.settings, p, self.parts, healths=self.healths)
                 webbrowser.open("file:///" + p.replace("\\", "/"))
 
         def export_csv(self):
-            p, _ = QtWidgets.QFileDialog.getSaveFileName(self, "导出表格", "桩位公差.csv", "CSV (*.csv)")
+            p, _ = QtWidgets.QFileDialog.getSaveFileName(self, _T('导出表格'), _T('桩位公差.csv'), "CSV (*.csv)")
             if p:
                 core.export_csv(self.results, p, healths=self.healths)
-                self.status.setText(f"已导出 {p}")
+                self.status.setText(_T('已导出 {p}').format(p=p))
 
         def export_heat(self):
-            d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择保存色图的文件夹")
+            d = QtWidgets.QFileDialog.getExistingDirectory(self, _T('选择保存色图的文件夹'))
             if not d:
                 return
             for pr in self.results:
                 o, ply = core.export_heatmap(pr, self.settings, d)
-                self._log(f"已导出 {o}\n        {ply}")
+                self._log(_T('已导出 {o}\n        {ply}').format(o=o, ply=ply))
             for h in self.healths:
                 if any(i.kind == "薄壁" for i in h.issues):
-                    self._log(f"已导出 {health.export_thickness(h, self.settings, d)}")
-            self.status.setText(f"色图已导出到 {d}（OBJ 可导回 ZBrush 看颜色）")
+                    self._log(_T('已导出 {0}').format(health.export_thickness(h, self.settings, d)))
+            self.status.setText(_T('色图已导出到 {d}（OBJ 可导回 ZBrush 看颜色）').format(d=d))
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(d))
 
         def closeEvent(self, e):
@@ -2437,6 +2429,12 @@ def main():
         except Exception:
             pass
     app = QtWidgets.QApplication(sys.argv)
+    # Qt 自带按钮（是/否、取消、打开文件对话框等）跟随界面语言；英文是 Qt 默认，不用加载
+    qt_lang = {"zh": "zh_CN", "ja": "ja"}.get(i18n.LANG)
+    if qt_lang:
+        tr_qt = QtCore.QTranslator(app)
+        if tr_qt.load("qtbase_" + qt_lang, QtCore.QLibraryInfo.path(QtCore.QLibraryInfo.TranslationsPath)):
+            app.installTranslator(tr_qt)
     app.setStyle("Fusion")
     pal = app.palette()
     for role, col in ((QtGui.QPalette.Window, C["bg"]), (QtGui.QPalette.Base, C["card"]),
@@ -2467,7 +2465,7 @@ def main():
             paths = [BOW, *sample_parts(sys.argv[2] == "blocked")]
             missing = [str(p) for p in paths if not p.is_file()]
             if missing:
-                QtWidgets.QMessageBox.warning(w, APP_TITLE, "样例网格缺失：" + chr(10) + chr(10).join(missing))
+                QtWidgets.QMessageBox.warning(w, APP_TITLE, _T('样例网格缺失：') + chr(10) + chr(10).join(missing))
             else:
                 w.unit.setCurrentIndex(0)
                 w.scale.setValue(1)

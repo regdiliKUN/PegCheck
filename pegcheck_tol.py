@@ -14,6 +14,7 @@
 只动选中桩位附近的面，零件其他地方一个顶点都不动。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T, startswith
 
 import os
 from dataclasses import dataclass, field
@@ -55,7 +56,7 @@ class PegJob:
     @property
     def label(self):
         r = self.region
-        return f"{r.kind}{r.index}（{r.gender} Ø{r.diameter:.1f}）"
+        return _T('{r_kind}{r_index}（{r_gender} Ø{r_diameter:.1f}）').format(r_kind=_T(r.kind), r_index=r.index, r_gender=_T(r.gender), r_diameter=r.diameter)
 
 
 Part = core.Part
@@ -139,18 +140,18 @@ def _plan_peg(job: PegJob, pr, s, target, end_target, say):
     lo, hi = seed.min(0) - reach - 0.5, seed.max(0) + reach + 0.5
     box = np.nonzero(np.all(tri.max(1) >= lo, 1) & np.all(tri.min(1) <= hi, 1))[0]
     if not len(box):
-        raise TolError(f"{job.label}：在 {job.target.name} 上找不到对应的面")
+        raise TolError(_T('{job_label}：在 {job_target_name} 上找不到对应的面').format(job_label=job.label, job_target_name=job.target.name))
     tree = cKDTree(seed)
     pts = np.concatenate([tri[box].mean(1), tri[box].reshape(-1, 3)])
     d, _ = tree.query(pts, distance_upper_bound=reach)
     d = np.vstack([d[:len(box)], d[len(box):].reshape(-1, 3).T])     # 4 × 面数：中心 + 3 个顶点
     near = box[np.isfinite(d).any(0)]
     if not len(near):
-        raise TolError(f"{job.label}：在 {job.target.name} 上找不到对应的面")
+        raise TolError(_T('{job_label}：在 {job_target_name} 上找不到对应的面').format(job_label=job.label, job_target_name=job.target.name))
     sub = X.submesh([near], append=True, repair=False)
     Yl = core.local_mesh(Y, sub, s)
     if Yl is None:
-        raise TolError(f"{job.label}：{job.other.name} 在这里没有配合面")
+        raise TolError(_T('{job_label}：{job_other_name} 在这里没有配合面').format(job_label=job.label, job_other_name=job.other.name))
     C = X.triangles_center[near]
     N = X.face_normals[near]
     A = X.area_faces[near]
@@ -168,7 +169,7 @@ def _plan_peg(job: PegJob, pr, s, target, end_target, say):
     band = wall & facing & (S > -s.search) & (S < band_hi)
     tip_sel = tip & facing & (S < s.search)
     if band.sum() < 3:
-        raise TolError(f"{job.label}：在 {job.target.name} 上没找到贴着对方的侧壁")
+        raise TolError(_T('{job_label}：在 {job_target_name} 上没找到贴着对方的侧壁').format(job_label=job.label, job_target_name=job.target.name))
     # 只调“真正配合”的那圈面：和主间隙差太多的面（桩头倒角、孔口倒角等）不动
     g_main = core._wpercentile(S[band], A[band], 50)
     thr = max(0.08, 2.5 * (r.ecc or 0))
@@ -195,38 +196,38 @@ def _plan_peg(job: PegJob, pr, s, target, end_target, say):
         k += 1
         delta[m] = target - g0
         curved &= ~m
-        job.sides.append(Side(f"侧面{k}", float(area), g0, target - g0))
+        job.sides.append(Side(_T('侧面{k}').format(k=k), float(area), g0, target - g0))
     if curved.any():
         g0 = float(np.average(S[curved], weights=A[curved]))
         delta[curved] = target - g0
-        job.sides.append(Side("弧面" if k == 0 else "其余侧壁", float(A[curved].sum()), g0, target - g0))
+        job.sides.append(Side(_T('弧面') if k == 0 else _T('其余侧壁'), float(A[curved].sum()), g0, target - g0))
     if tip_sel.any():
         e0 = core._wpercentile(S[tip_sel], A[tip_sel], 10)
         if e0 < end_target:
             delta[tip_sel] = end_target - e0
-            job.sides.append(Side("桩头" if job.target is job.male else "孔底", float(A[tip_sel].sum()),
+            job.sides.append(Side(_T('桩头') if job.target is job.male else _T('孔底'), float(A[tip_sel].sum()),
                                   float(e0), end_target - e0))
         else:
-            job.notes.append(f"端部间隙已有 {e0:.2f} mm，不动")
+            job.notes.append(_T('端部间隙已有 {e0:.2f} mm，不动').format(e0=e0))
     sel = np.isfinite(delta)
     job.face_delta = dict(zip(near[sel].tolist(), delta[sel].tolist()))
     txt = side_summary(job.sides)
-    say(f"   {job.label}：改 {job.target.name}（{len(job.face_delta)} 个面）  {txt}")
+    say(_T('   {job_label}：改 {job_target_name}（{0} 个面）  {txt}').format(len(job.face_delta), job_label=job.label, job_target_name=job.target.name, txt=txt))
 
 
 def side_summary(sides):
     """侧面多（低模圆柱每一条棱面都是平面）时合并成一句"""
-    flat = [x for x in sides if x.name.startswith("侧面")]
-    rest = [x for x in sides if not x.name.startswith("侧面")]
+    flat = [x for x in sides if startswith(x.name, '侧面')]
+    rest = [x for x in sides if not startswith(x.name, '侧面')]
     out = []
     if len(flat) > 6:
         b = [x.before for x in flat]
         d = [x.delta for x in flat]
-        out.append(f"{len(flat)} 个平面侧面 原间隙 {min(b):.3f}~{max(b):.3f}，让出 {min(d):+.3f}~{max(d):+.3f}")
+        out.append(_T('{0} 个平面侧面 原间隙 {1:.3f}~{2:.3f}，让出 {3:+.3f}~{4:+.3f}').format(len(flat), min(b), max(b), min(d), max(d)))
     else:
-        out += [f"{x.name} 原 {x.before:.3f} 让出 {x.delta:+.3f}" for x in flat]
-    out += [f"{x.name} 原 {x.before:.3f} 让出 {x.delta:+.3f}" for x in rest]
-    return "，".join(out)
+        out += [_T('{x_name} 原 {x_before:.3f} 让出 {x_delta:+.3f}').format(x_name=x.name, x_before=x.before, x_delta=x.delta) for x in flat]
+    out += [_T('{x_name} 原 {x_before:.3f} 让出 {x_delta:+.3f}').format(x_name=x.name, x_before=x.before, x_delta=x.delta) for x in rest]
+    return _T('，').join(out)
 
 
 def _solve_vertices(mesh, face_delta):
@@ -422,7 +423,7 @@ def _loops(F_region):
     for a, b in s:
         if (b, a) not in s:
             if a in nxt:
-                raise TolError("边界有分叉")
+                raise TolError(_T('边界有分叉'))
             nxt[a] = b
     loops = []
     while nxt:
@@ -499,7 +500,7 @@ def _fix_folds(old: trimesh.Trimesh, V, F, inc, moved_faces):
         done[reg] = True
         try:
             if not manifold(F[reg]):
-                raise TolError("区域里有非流形边")
+                raise TolError(_T('区域里有非流形边'))
             loops = _loops(F[reg])
             u = np.cross(n, [1.0, 0, 0] if abs(n[0]) < 0.9 else [0, 1.0, 0])
             u /= np.linalg.norm(u)
@@ -509,7 +510,7 @@ def _fix_folds(old: trimesh.Trimesh, V, F, inc, moved_faces):
             o = int(np.argmax(np.abs(area)))
             poly = Polygon(rings[o], [r for i, r in enumerate(rings) if i != o])
             if not poly.is_valid:
-                raise TolError("新边界自相交")
+                raise TolError(_T('新边界自相交'))
             tris = shapely.constrained_delaunay_triangles(poly)
             lut = {}
             for lp, r in zip(loops, rings):
@@ -525,21 +526,21 @@ def _fix_folds(old: trimesh.Trimesh, V, F, inc, moved_faces):
                 out.append(t)
             nbv = sum(len(lp) for lp in loops)
             if len(out) != nbv + 2 * (len(loops) - 1) - 2:
-                raise TolError("三角化数量不对")
+                raise TolError(_T('三角化数量不对'))
             if len({v for lp in loops for v in lp}) != nbv:
-                raise TolError("边界上有重复点")
+                raise TolError(_T('边界上有重复点'))
             # 新三角形的边界必须和原来那片的边界完全一样，内部边各用两次
             from collections import Counter
             ce = Counter(tuple(sorted((int(x[i]), int(x[(i + 1) % 3])))) for x in out for i in range(3))
             bnd = {tuple(sorted((lp[i], lp[(i + 1) % len(lp)]))) for lp in loops for i in range(len(lp))}
             if {e for e, k in ce.items() if k == 1} != bnd or any(k > 2 for k in ce.values()):
-                raise TolError("新三角面和原边界对不上")
+                raise TolError(_T('新三角面和原边界对不上'))
             # 边界边的方向也要和原来一致（否则新三角形落在边界另一侧、朝向反了，内外判断会错）
             dir_old = {(int(x[i]), int(x[(i + 1) % 3])) for x in F[reg] for i in range(3)}
             dir_new = {(int(x[i]), int(x[(i + 1) % 3])) for x in out for i in range(3)}
             if any((a_, b_) in dir_old and (a_, b_) not in dir_new for a_, b_ in
                    [(p_, q_) for p_, q_ in dir_old if tuple(sorted((p_, q_))) in bnd]):
-                raise TolError("新三角面朝向和原来不一致")
+                raise TolError(_T('新三角面朝向和原来不一致'))
             # 新连的内部边不能是网格里（区域外）已经有的边，否则那条边会被三个面共用
             inner_e = [e for e, k in ce.items() if k == 2]
             if inner_e:
@@ -548,7 +549,7 @@ def _fix_folds(old: trimesh.Trimesh, V, F, inc, moved_faces):
                 pos = np.minimum(np.searchsorted(ukeys, k), len(ukeys) - 1)
                 old_inner = {tuple(sorted((int(x[i]), int(x[(i + 1) % 3])))) for x in F[reg] for i in range(3)} - bnd
                 if any(ukeys[p_] == kk and tuple(e) not in old_inner for p_, kk, e in zip(pos, k, inner_e)):
-                    raise TolError("新连的边和区域外已有的边重复")
+                    raise TolError(_T('新连的边和区域外已有的边重复'))
             # 区域内部的点（重三角化后会丢掉）不能还被区域外的面用着（原件的非流形点）
             inner = np.setdiff1d(np.unique(F[reg]), np.fromiter({v for lp in loops for v in lp}, np.int64))
             if len(inner):
@@ -557,7 +558,7 @@ def _fix_folds(old: trimesh.Trimesh, V, F, inc, moved_faces):
                 isi = np.zeros(len(V), bool)
                 isi[inner] = True
                 if (isi[F].any(1) & ~isin_reg).any():
-                    raise TolError("区域内部有点连着外面的面")
+                    raise TolError(_T('区域内部有点连着外面的面'))
         except (TolError, KeyError, ValueError, Exception):
             left += int(flipped(F, reg).sum())
             continue
@@ -588,11 +589,11 @@ def adjust(pr, regions, s, target=None, end_target=None, mode="缩桩", log=prin
         res.log.append(m)
         log(m)
     if not regions:
-        raise TolError("没有选中要调整的桩位")
-    say(f"目标单边间隙 {target:.3f} mm，端部间隙至少 {end_target:.3f} mm，做法：{mode}")
+        raise TolError(_T('没有选中要调整的桩位'))
+    say(_T('目标单边间隙 {target:.3f} mm，端部间隙至少 {end_target:.3f} mm，做法：{mode}').format(target=target, end_target=end_target, mode=_T(mode)))
     for r in regions:
         if r.kind != "桩位" or "axis" not in r.feats:
-            raise TolError(f"{r.kind}{r.index} 不是桩位，不能调公差")
+            raise TolError(_T('{r_kind}{r_index} 不是桩位，不能调公差').format(r_kind=_T(r.kind), r_index=r.index))
         male, female = _male_female(pr, r)
         job = PegJob(r, male, female)
         job.target, job.other = (male, female) if mode == "缩桩" else (female, male)
@@ -608,7 +609,7 @@ def adjust(pr, regions, s, target=None, end_target=None, mode="缩桩", log=prin
         if j.face_delta:
             by_part.setdefault(id(j.target), [j.target, {}])[1].update(j.face_delta)
     if not by_part:
-        raise TolError("没有可以调整的面：" + "；".join(p for j in res.jobs for p in j.problems))
+        raise TolError(_T('没有可以调整的面：') + _T('；').join(p for j in res.jobs for p in j.problems))
     new_parts = {}
     for part, fd in by_part.values():
         D, inc = _solve_vertices(part.mesh, fd)
@@ -631,9 +632,9 @@ def adjust(pr, regions, s, target=None, end_target=None, mode="缩桩", log=prin
         res.flipped += flip
         mv = float(np.linalg.norm(D, axis=1).max())
         res.max_move = max(res.max_move, mv)
-        say(f"   {part.name}：移动 {int((np.linalg.norm(D, axis=1) > 1e-9).sum())} 个顶点，最大 {mv:.3f} mm"
-            + ("，孔口/桩根平面上的细长三角面已重新三角化" if retri else "")
-            + (f"，{flip} 个面翻转/挤扁" if flip else ""))
+        say(_T('   {part_name}：移动 {0} 个顶点，最大 {mv:.3f} mm').format(int((np.linalg.norm(D, axis=1) > 1e-9).sum()), part_name=part.name, mv=mv)
+            + (_T('，孔口/桩根平面上的细长三角面已重新三角化') if retri else "")
+            + (_T('，{flip} 个面翻转/挤扁').format(flip=flip) if flip else ""))
         def _bad_edges(faces):
             es = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), 1)
             _, cnt = np.unique(es, axis=0, return_counts=True)
@@ -644,18 +645,18 @@ def adjust(pr, regions, s, target=None, end_target=None, mode="缩桩", log=prin
             return int((cnt > 1).sum())
         e0, e1 = _bad_edges(part.mesh.faces), _bad_edges(F2)
         if e1 > e0:
-            res.problems.append(f"{part.name} 改完多了 {e1 - e0} 条开口/非流形边（网格破了），请不要直接使用")
+            res.problems.append(_T('{part_name} 改完多了 {0} 条开口/非流形边（网格破了），请不要直接使用').format(e1 - e0, part_name=part.name))
         w0, w1 = _dup_dir(part.mesh.faces), _dup_dir(F2)
         if w1 > w0:
-            res.problems.append(f"{part.name} 改完有 {w1 - w0} 处面朝向不一致，请不要直接使用")
+            res.problems.append(_T('{part_name} 改完有 {0} 处面朝向不一致，请不要直接使用').format(w1 - w0, part_name=part.name))
         if tiny:
-            res.notes.append(f"{part.name} 交线上还有 {tiny} 个宽度不到 0.02 mm 的细条三角面朝向反了，打印看不出来")
+            res.notes.append(_T('{part_name} 交线上还有 {tiny} 个宽度不到 0.02 mm 的细条三角面朝向反了，打印看不出来').format(part_name=part.name, tiny=tiny))
         if n_collapse:
-            say(f"   {part.name}：交线上 {n_collapse} 个比让出量还窄的碎三角面已塌掉（外形变化 < 0.1 mm）")
+            say(_T('   {part_name}：交线上 {n_collapse} 个比让出量还窄的碎三角面已塌掉（外形变化 < 0.1 mm）').format(part_name=part.name, n_collapse=n_collapse))
         if retri:
-            res.notes.append(f"{part.name} 孔口/桩根平面上的细长三角面被重新三角化（形状不变，面数有变化）")
+            res.notes.append(_T('{part_name} 孔口/桩根平面上的细长三角面被重新三角化（形状不变，面数有变化）').format(part_name=part.name))
         if flip:
-            res.problems.append(f"{part.name} 有 {flip} 个面被挤翻（桩太细或让出量太大），请检查")
+            res.problems.append(_T('{part_name} 有 {flip} 个面被挤翻（桩太细或让出量太大），请检查').format(part_name=part.name, flip=flip))
         res.new_meshes[part.name] = newm
         new_parts[part.name] = core.Part(part.name, newm, part.source)
     _verify(res, s, new_parts, say)
@@ -670,11 +671,11 @@ def _verify(res, s, new_parts, say):
         core._prewarm(q.mesh)
         core._side(q.mesh)["closed"] = core._side(pr.a.mesh if q.name == pr.a.name else pr.b.mesh).get("closed", True)
     s2 = core.Settings(**{**s.__dict__, "workers": 1})
-    say("复验中…")
+    say(_T('复验中…'))
     new, logs = core._check_pair(na, nb, s2)
     res.pair = new
     if new is None:
-        res.problems.append("改完以后两件没有配合区域了（检测不到），请检查")
+        res.problems.append(_T('改完以后两件没有配合区域了（检测不到），请检查'))
         return
     for j in res.jobs:
         r = j.region
@@ -682,19 +683,17 @@ def _verify(res, s, new_parts, say):
         hit = [q for q in new.pegs if _close(q.feats.get("c_mm"), r.feats.get("c_mm"), tol)]
         if not hit:
             if not j.problems:
-                j.problems.append("复验时没认出这个桩位，请在主界面重新检测确认")
+                j.problems.append(_T('复验时没认出这个桩位，请在主界面重新检测确认'))
             continue
         q = min(hit, key=lambda q: np.linalg.norm(np.asarray(q.feats["c_mm"]) - np.asarray(r.feats["c_mm"])))
         j.after = q
         if j.problems:
             continue
         if q.level == "bad":
-            j.problems.append(f"复验仍不合格：{q.verdict}")
+            j.problems.append(_T('复验仍不合格：{q_verdict}').format(q_verdict=q.verdict))
         elif q.level == "warn":
-            j.notes.append(f"复验：{q.verdict}")
-        say(f"   {j.label}：单边 {core._fmt(r.gap_mean)} → {core._fmt(q.gap_mean)} mm"
-            f"（最小 {core._fmt(r.gap_min)} → {core._fmt(q.gap_min)}），端部 {core._fmt(r.end_gap)} → "
-            f"{core._fmt(q.end_gap)}，{q.verdict}")
+            j.notes.append(_T('复验：{q_verdict}').format(q_verdict=q.verdict))
+        say(_T('   {j_label}：单边 {0} → {1} mm（最小 {2} → {3}），端部 {4} → {5}，{q_verdict}').format(core._fmt(r.gap_mean), core._fmt(q.gap_mean), core._fmt(r.gap_min), core._fmt(q.gap_min), core._fmt(r.end_gap), core._fmt(q.end_gap), j_label=j.label, q_verdict=q.verdict))
     # 新出现的问题（原来就有的只记备注）
     old = [x for x in pr.regions if x.kind != "桩位" and x.level in ("bad", "warn")]
     for x in new.regions:
@@ -702,12 +701,12 @@ def _verify(res, s, new_parts, say):
             continue
         same = [o for o in old if o.kind == x.kind and (_close(o.center, x.center, 3.0) or x.kind == "倒扣")]
         if same:
-            res.notes.append(f"原来就有：{x.kind} {x.verdict}")
+            res.notes.append(_T('原来就有：{x_kind} {x_verdict}').format(x_kind=_T(x.kind), x_verdict=x.verdict))
         elif x.level == "bad" or x.kind in ("桩位穿出", "孔壁过薄"):
-            res.problems.append(f"新出现：{x.kind} {x.verdict}")
+            res.problems.append(_T('新出现：{x_kind} {x_verdict}').format(x_kind=_T(x.kind), x_verdict=x.verdict))
         else:
-            res.notes.append(f"新出现（轻微）：{x.kind} {x.verdict}")
-    say("复验：" + ("合格" if res.ok else "；".join(res.problems + [p for j in res.jobs for p in j.problems])))
+            res.notes.append(_T('新出现（轻微）：{x_kind} {x_verdict}').format(x_kind=_T(x.kind), x_verdict=x.verdict))
+    say(_T('复验：') + (_T('合格') if res.ok else _T('；').join(res.problems + [p for j in res.jobs for p in j.problems])))
 
 
 # --------------------------------------------------------------------------- #
@@ -723,12 +722,12 @@ def export(res: TolResult, folder, s):
     for name, mesh in res.new_meshes.items():
         part = parts[name]
         ext = ".obj" if (part.source or "").lower().endswith(".obj") else ".stl"
-        path = os.path.join(folder, f"{_safe(name)}_公差调整{ext}")
+        path = os.path.join(folder, _T('{0}_公差调整{ext}').format(_safe(name), ext=ext))
         if os.path.abspath(path) == os.path.abspath(part.source or ""):
-            raise TolError("输出文件和原件同名，已停止（不覆盖原件）")
+            raise TolError(_T('输出文件和原件同名，已停止（不覆盖原件）'))
         trimesh.Trimesh(mesh.vertices / s.unit_scale, mesh.faces, process=False).export(path)
         out.append(path)
-    txt = os.path.join(folder, "公差调整说明.txt")
+    txt = os.path.join(folder, _T('公差调整说明.txt'))
     with open(txt, "w", encoding="utf-8") as f:
         f.write(report_text(res))
     out.append(txt)
@@ -736,27 +735,26 @@ def export(res: TolResult, folder, s):
 
 
 def report_text(res: TolResult):
-    L = [f"零件对：{res.pr.a.name} ↔ {res.pr.b.name}",
-         f"做法：{res.mode}；目标单边间隙 {res.target_gap:.3f} mm；端部间隙至少 {res.end_gap:.3f} mm",
-         f"结论：{'复验合格' if res.ok else '复验有问题'}；最大顶点移动 {res.max_move:.3f} mm", ""]
+    L = [_T('零件对：{res_pr_a_name} ↔ {res_pr_b_name}').format(res_pr_a_name=res.pr.a.name, res_pr_b_name=res.pr.b.name),
+         _T('做法：{res_mode}；目标单边间隙 {res_target_gap:.3f} mm；端部间隙至少 {res_end_gap:.3f} mm').format(res_mode=_T(res.mode), res_target_gap=res.target_gap, res_end_gap=res.end_gap),
+         _T('结论：{0}；最大顶点移动 {res_max_move:.3f} mm').format(_T('复验合格') if res.ok else _T('复验有问题'), res_max_move=res.max_move), ""]
     for j in res.jobs:
         r, q = j.region, j.after
-        L.append(f"{j.label}  改的零件：{j.target.name if j.target else '-'}")
-        if sum(x.name.startswith("侧面") for x in j.sides) > 6:
+        L.append(_T('{j_label}  改的零件：{0}').format(j.target.name if j.target else '-', j_label=j.label))
+        if sum(startswith(x.name, '侧面') for x in j.sides) > 6:
             L.append("    " + side_summary(j.sides))
         else:
             for x in j.sides:
-                L.append(f"    {x.name}：原间隙 {x.before:.3f} mm，让出 {x.delta:+.3f} mm（面积 {x.area:.1f} mm²）")
+                L.append(_T('    {x_name}：原间隙 {x_before:.3f} mm，让出 {x_delta:+.3f} mm（面积 {x_area:.1f} mm²）').format(x_name=x.name, x_before=x.before, x_delta=x.delta, x_area=x.area))
         if q is not None:
-            L.append(f"    复验：单边 平均 {core._fmt(q.gap_mean)} / 最小 {core._fmt(q.gap_min)} / 最大 {core._fmt(q.gap_max)}，"
-                     f"端部 {core._fmt(q.end_gap)}，偏心 {core._fmt(q.ecc)}，{q.verdict}")
+            L.append(_T('    复验：单边 平均 {0} / 最小 {1} / 最大 {2}，端部 {3}，偏心 {4}，{q_verdict}').format(core._fmt(q.gap_mean), core._fmt(q.gap_min), core._fmt(q.gap_max), core._fmt(q.end_gap), core._fmt(q.ecc), q_verdict=q.verdict))
         for p in j.problems:
-            L.append("    问题：" + p)
+            L.append(_T('    问题：') + p)
         for p in j.notes:
-            L.append("    备注：" + p)
+            L.append(_T('    备注：') + p)
     if res.problems or res.notes:
         L.append("")
-    L += ["问题：" + p for p in res.problems]
-    L += ["备注：" + p for p in res.notes]
-    L += ["", "只改了选中桩位附近的面，零件其他地方的顶点没有动；导出的是三角面，没有多边形组和颜色。"]
+    L += [_T('问题：') + p for p in res.problems]
+    L += [_T('备注：') + p for p in res.notes]
+    L += ["", _T('只改了选中桩位附近的面，零件其他地方的顶点没有动；导出的是三角面，没有多边形组和颜色。')]
     return "\n".join(L) + "\n"

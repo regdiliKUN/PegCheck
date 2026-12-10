@@ -10,6 +10,7 @@
 只用 numpy / scipy / trimesh，不依赖 igl、manifold3d（在部分环境里导入它们会出问题）。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T
 
 import math
 from dataclasses import dataclass, field
@@ -209,13 +210,13 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
         tiny = [l for l in loops if len(l) <= 8]
         for loop in big_l[:8]:
             p = V[loop]
-            issues.append(Issue("破洞", "warn", f"开放边界（破洞），{len(loop)} 个顶点", value=None,
+            issues.append(Issue("破洞", "warn", _T('开放边界（破洞），{0} 个顶点').format(len(loop)), value=None,
                                 center=tuple(p.mean(0) / s.unit_scale), vert_idx=loop))
         if len(big_l) > 8:
-            issues.append(Issue("破洞", "warn", f"另外还有 {len(big_l) - 8} 处较大的破洞"))
+            issues.append(Issue("破洞", "warn", _T('另外还有 {0} 处较大的破洞').format(len(big_l) - 8)))
         if tiny:
             vi = np.concatenate(tiny)
-            issues.append(Issue("破洞", "info", f"{len(tiny)} 处针眼小洞（≤8 个顶点），切片软件一般会自动补上",
+            issues.append(Issue("破洞", "info", _T('{0} 处针眼小洞（≤8 个顶点），切片软件一般会自动补上').format(len(tiny)),
                                 center=tuple(V[tiny[0]].mean(0) / s.unit_scale), vert_idx=vi))
     slivers, frags = [], []
     for k in range(st["nshell"]):
@@ -230,9 +231,9 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
         cen = tuple(V[vi].mean(0) / s.unit_scale)
         if not st["open"][k] and sv < -0.001:
             inside = _inside_big(m, st, big, V[vi].mean(0))
-            what = "内部空腔（封闭气泡）" if inside else "法线反向的壳"
+            what = _T('内部空腔（封闭气泡）') if inside else _T('法线反向的壳')
             issues.append(Issue("内部空腔" if inside else "反向壳", "warn" if not inside or -sv > 1 else "info",
-                                f"{what}，约 {-sv:.2f} mm³", value=float(-sv), area=float(sa), center=cen, vert_idx=vi))
+                                _T('{what}，约 {0:.2f} mm³').format(-sv, what=what), value=float(-sv), area=float(sa), center=cen, vert_idx=vi))
         elif abs(sv) < s.min_shell_vol or (st["open"][k] and st["nfs"][k] < 200):
             frags.append((float(abs(sv)), int(st["nfs"][k]), float(sa), cen, vi))
     if frags:
@@ -240,14 +241,12 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
         allv = np.concatenate([f[4] for f in frags])
         tot = sum(f[0] for f in frags)
         issues.append(Issue("碎块", "warn",
-                            f"{len(frags)} 个和主体不相连的小碎块，合计约 {tot:.2f} mm³（最大 {frags[0][0]:.2f} mm³）。"
-                            f"如果是故意分开的小饰件（宝石等）可忽略，否则打印时会掉落",
+                            _T('{0} 个和主体不相连的小碎块，合计约 {tot:.2f} mm³（最大 {1:.2f} mm³）。如果是故意分开的小饰件（宝石等）可忽略，否则打印时会掉落').format(len(frags), frags[0][0], tot=tot),
                             value=tot, area=sum(f[2] for f in frags), center=frags[0][3], vert_idx=allv))
     if st["nonmanifold"] or slivers:
         vi = np.unique(m.faces[np.isin(st["flab"], slivers)]) if slivers else None
         issues.append(Issue("零厚度接触", "info",
-                            f"{st['nonmanifold']} 条非流形边、{len(slivers)} 个零体积小片：两处表面恰好在点/线上贴住。"
-                            f"一般能打印，个别切片软件会报错，可在 ZBrush 里稍微分开或合并",
+                            _T('{0} 条非流形边、{1} 个零体积小片：两处表面恰好在点/线上贴住。一般能打印，个别切片软件会报错，可在 ZBrush 里稍微分开或合并').format(st['nonmanifold'], len(slivers)),
                             center=tuple(V[vi].mean(0) / s.unit_scale) if vi is not None and len(vi) else (0, 0, 0),
                             vert_idx=vi))
     genus = int(st["genus"].sum())
@@ -288,13 +287,13 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
                    max_move=float(dist.max()) if len(dist) else 0.0)
         if abs(cmp["dvol"]) >= s.vol_change_warn:
             issues.append(Issue("体积变化", "warn",
-                                f"体积 {vol0:.1f} → {vol_total:.1f} mm³（{cmp['dvol']:+.1f}%），改动较大，建议目视检查",
+                                _T('体积 {vol0:.1f} → {vol_total:.1f} mm³（{0:+.1f}%），改动较大，建议目视检查').format(cmp['dvol'], vol0=vol0, vol_total=vol_total),
                                 value=cmp["dvol"]))
         if genus > g0:
             # 新增的环：位置取改动区域里的点
             cen = tuple(V[changed].mean(0) / s.unit_scale) if changed.any() else (0, 0, 0)
             issues.append(Issue("新增环", "warn",
-                                f"环（穿通的洞）{g0} → {genus}：改动后出现了新的洞或圈，翻模/打印前确认是否需要",
+                                _T('环（穿通的洞）{g0} → {genus}：改动后出现了新的洞或圈，翻模/打印前确认是否需要').format(g0=g0, genus=genus),
                                 value=float(genus - g0), center=cen,
                                 vert_idx=np.nonzero(changed)[0] if changed.any() else None, is_new=True))
 
@@ -330,12 +329,12 @@ def check_part(part, s, orig=None, log=print, max_samples=150_000):
                 lv = "warn"                     # 改动后新出现：都要注意
             else:
                 lv = "warn" if area >= s.thin_warn_area else "info"
-            tag = "（改动后新出现）" if is_new else ("（原件就有）" if is_new is False else "")
-            issues.append(Issue("薄壁", lv, f"壁厚不足 {s.min_wall:.2f} mm，最薄约 {tmin:.2f} mm，面积约 {area:.1f} mm²{tag}",
+            tag = _T('（改动后新出现）') if is_new else (_T('（原件就有）') if is_new is False else "")
+            issues.append(Issue("薄壁", lv, _T('壁厚不足 {s_min_wall:.2f} mm，最薄约 {tmin:.2f} mm，面积约 {area:.1f} mm²{tag}').format(s_min_wall=s.min_wall, tmin=tmin, area=area, tag=tag),
                                 value=tmin, area=area, center=tuple(V[vid].mean(0) / s.unit_scale),
                                 vert_idx=vid, is_new=is_new))
         if len(found) > 12:
-            issues.append(Issue("薄壁", "info", f"另外还有 {len(found) - 12} 处较小的薄区"))
+            issues.append(Issue("薄壁", "info", _T('另外还有 {0} 处较小的薄区').format(len(found) - 12)))
 
     order = {"bad": 0, "warn": 1, "info": 2}
     issues.sort(key=lambda i: (order[i.level], -(i.area or 0)))
@@ -370,7 +369,7 @@ def check_parts(parts, s, originals=None, log=print, progress=None):
     import concurrent.futures as cf
     workers = max(1, min(4, n, perf.budget() // 4))
     if progress:
-        progress(0, n, "零件体检")
+        progress(0, n, _T('零件体检'))
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(check_part, p, s, (originals or {}).get(p.name)): k for k, p in enumerate(parts)}
         res = [None] * n
@@ -381,10 +380,9 @@ def check_parts(parts, s, originals=None, log=print, progress=None):
             done += 1
             h = res[k]
             nw = sum(i.level in ("bad", "warn") for i in h.issues)
-            log(f"[体检 {done}/{n}] {h.name}: 体积 {h.volume:.1f} mm³，{h.shells} 个壳，{h.holes} 处破洞，"
-                f"{h.genus} 个环，{nw} 项需注意")
+            log(_T('[体检 {done}/{n}] {h_name}: 体积 {h_volume:.1f} mm³，{h_shells} 个壳，{h_holes} 处破洞，{h_genus} 个环，{nw} 项需注意').format(done=done, n=n, h_name=h.name, h_volume=h.volume, h_shells=h.shells, h_holes=h.holes, h_genus=h.genus, nw=nw))
             if progress:
-                progress(done, n, f"体检 {h.name}")
+                progress(done, n, _T('体检 {h_name}').format(h_name=h.name))
     return res
 
 
@@ -396,7 +394,7 @@ def export_thickness(h: PartHealth, s, folder):
     col = thickness_colors(h, s)
     m = h.part.mesh
     verts = m.vertices / s.unit_scale
-    path = os.path.join(folder, safe + "_壁厚色图.obj")
+    path = os.path.join(folder, safe + _T('_壁厚色图.obj'))
     with open(path, "w", encoding="utf-8") as f:
         f.write("# PegCheck thickness map\n")
         f.write("\n".join(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in verts))

@@ -5,6 +5,7 @@ pyqtgraph 自带的 GLViewWidget 基于 QOpenGLWidget，会让整个窗口改走
 这里复用 pyqtgraph 的相机、鼠标操作和绘制逻辑（GLViewMixin），只把输出换成离屏帧缓冲，
 窗口本身保持普通绘制，不受影响。
 """
+from pegcheck_i18n import _T
 from OpenGL import GL
 from PySide6 import QtCore, QtGui, QtOpenGL, QtWidgets
 from pyqtgraph.opengl.GLViewWidget import GLViewMixin
@@ -72,13 +73,13 @@ class OffscreenGLView(GLViewMixin, QtWidgets.QWidget):
         if _SHARE_CTX is not None:
             ctx.setShareContext(_SHARE_CTX)
         if not ctx.create():
-            self.error = "无法创建 OpenGL 环境"
+            self.error = _T('无法创建 OpenGL 环境')
             return False
         surf = QtGui.QOffscreenSurface()
         surf.setFormat(ctx.format())
         surf.create()
         if not surf.isValid() or not ctx.makeCurrent(surf):
-            self.error = "无法创建离屏绘制表面"
+            self.error = _T('无法创建离屏绘制表面')
             return False
         self._ctx, self._surf = ctx, surf
         if _SHARE_CTX is None:
@@ -114,7 +115,7 @@ class OffscreenGLView(GLViewMixin, QtWidgets.QWidget):
             self._img = img
             self.error = None
         except Exception as exc:                     # 显卡出错时不影响主窗口
-            self.error = f"3D 绘制出错：{exc}"
+            self.error = _T('3D 绘制出错：{exc}').format(exc=exc)
         QtWidgets.QWidget.update(self)
 
     def paintEvent(self, ev):

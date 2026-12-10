@@ -16,6 +16,8 @@
 6. 反向再检查一次 B 的顶点是否插进 A，避免漏掉干涉。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T, contains
+import pegcheck_i18n as i18n
 
 import math
 import os
@@ -316,22 +318,18 @@ def _closure_message(m, pname):
     try:
         r = _closure_report(m)
     except Exception:
-        return f"[提示] {pname} 不是封闭网格，内外判断可能不准（建议 DynaMesh / 3D Print Hub 导出）"
+        return _T('[提示] {pname} 不是封闭网格，内外判断可能不准（建议 DynaMesh / 3D Print Hub 导出）').format(pname=pname)
     if r["loops"] >= MESSY_OPENINGS or r["nonmanifold"] >= MESSY_OPENINGS or not r["consistent"]:
-        bits = [f"{r['loops']} 个开口", f"{r['nonmanifold']} 处非流形边"]
+        bits = [_T('{0} 个开口').format(r['loops']), _T('{0} 处非流形边').format(r['nonmanifold'])]
         if not r["consistent"]:
-            bits.append("面朝向不一致")
-        return (f"[警告] {pname} 网格较乱（{'、'.join(bits)}），附近的检测结果需要复核"
-                f"（建议 DynaMesh 或重新合并后导出）")
+            bits.append(_T('面朝向不一致'))
+        return (_T('[警告] {pname} 网格较乱（{0}），附近的检测结果需要复核（建议 DynaMesh 或重新合并后导出）').format(_T('、').join(bits), pname=pname))
     if r["loops"] and r["max_perim"] >= PINHOLE_PERIMETER:
-        return (f"[警告] {pname} 有 {r['loops']} 个破洞，最大一个周长 {r['max_perim']:.1f} mm，"
-                f"洞口附近内外判断可能不准（建议 ZBrush Close Holes / 3D Print Hub 导出）")
+        return (_T('[警告] {pname} 有 {0} 个破洞，最大一个周长 {1:.1f} mm，洞口附近内外判断可能不准（建议 ZBrush Close Holes / 3D Print Hub 导出）').format(r['loops'], r['max_perim'], pname=pname))
     if r["loops"]:
-        return (f"[提示] {pname} 有 {r['loops']} 个针眼小洞（最大周长 {r['max_perim']:.2f} mm），"
-                f"对间隙检测影响很小；打印/翻模前可在 ZBrush 里 Close Holes")
+        return (_T('[提示] {pname} 有 {0} 个针眼小洞（最大周长 {1:.2f} mm），对间隙检测影响很小；打印/翻模前可在 ZBrush 里 Close Holes').format(r['loops'], r['max_perim'], pname=pname))
     if r["nonmanifold"]:
-        return (f"[信息] {pname} 有 {r['nonmanifold']} 处几个壳贴在同一条边/点上，"
-                f"各壳本身封闭，不影响检测")
+        return (_T('[信息] {pname} 有 {0} 处几个壳贴在同一条边/点上，各壳本身封闭，不影响检测').format(r['nonmanifold'], pname=pname))
     return None
 
 
@@ -347,10 +345,10 @@ def _load_one(path, unit_scale, split_components):
         if (v.ndim != 2 or v.shape[1] != 3 or f.ndim != 2 or f.shape[1] != 3
                 or not len(f) or not len(v) or not np.isfinite(v).all()
                 or f.dtype.kind not in "iu" or f.min() < 0 or f.max() >= len(v)):
-            raise ValueError(f"{path}: 非法 V/T 网格")
+            raise ValueError(_T('{path}: 非法 V/T 网格').format(path=path))
         if not split_components:
             scaled = v if unit_scale == 1 else v * unit_scale
-            return [(base, scaled, f)], [f"已读取 {base}: {len(v):,} 顶点，尺寸 {np.ptp(scaled, axis=0).round(2)} mm"]
+            return [(base, scaled, f)], [_T('已读取 {base}: {0:,} 顶点，尺寸 {1} mm').format(len(v), np.ptp(scaled, axis=0).round(2), base=base)]
         meshes = [(None, trimesh.Trimesh(v, f, process=False))]
     elif ext == ".obj":
         # ZBrush 导出多个 SubTool 时用 g 分组
@@ -358,7 +356,7 @@ def _load_one(path, unit_scale, split_components):
         if len(meshes) > 1 and _groups_are_polygroups(meshes):
             # ZBrush 单个 SubTool 导出时，每个多边形组(polygroup)也写成一个 g；
             # 这些组彼此共享边界顶点，属于同一个零件，合并回来（不同 SubTool 之间不共享顶点）
-            logs_pre = [f"{base}: {len(meshes)} 个 g 分组彼此相连，判定为多边形组，按一个零件处理"]
+            logs_pre = [_T('{base}: {0} 个 g 分组彼此相连，判定为多边形组，按一个零件处理').format(len(meshes), base=base)]
             F = np.vstack([f for _, f in groups])
             used, inv = np.unique(F.ravel(), return_inverse=True)
             meshes = [(None, trimesh.Trimesh(V[used], inv.reshape(-1, 3), process=False))]
@@ -366,7 +364,7 @@ def _load_one(path, unit_scale, split_components):
         meshes = _scene_meshes(trimesh.load(path, force="scene"))
     out, logs = [], logs_pre
     if not meshes:
-        logs.append(f"[跳过] {base}: 没有读到网格")
+        logs.append(_T('[跳过] {base}: 没有读到网格').format(base=base))
         return out, logs
     multi = len(meshes) > 1
     for gname, m in meshes:
@@ -386,7 +384,7 @@ def _load_one(path, unit_scale, split_components):
                 if msg:
                     logs.append(msg)
             e = p.extents
-            logs.append(f"已读取 {pname}: {len(p.vertices):,} 顶点, 尺寸 {e[0]:.1f} × {e[1]:.1f} × {e[2]:.1f} mm")
+            logs.append(_T('已读取 {pname}: {0:,} 顶点, 尺寸 {1:.1f} × {2:.1f} × {3:.1f} mm').format(len(p.vertices), e[0], e[1], e[2], pname=pname))
             out.append((pname, np.asarray(p.vertices), np.asarray(p.faces)))
     return out, logs
 
@@ -402,7 +400,7 @@ def load_parts(paths, settings, log=print):
     if n > 1:
         import concurrent.futures as cf
         import multiprocessing as mp
-        log(f"并行读取：{n} 个进程")
+        log(_T('并行读取：{n} 个进程').format(n=n))
         try:
             with perf.single_thread_children(),                     cf.ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
                 futs = {ex.submit(_load_one, p, settings.unit_scale, settings.split_components): k
@@ -413,7 +411,7 @@ def load_parts(paths, settings, log=print):
                     for m in results[k][1]:
                         log(m)
         except Exception as e:  # 进程池不可用时退回单进程
-            log(f"[提示] 并行读取失败（{e}），改为逐个读取")
+            log(_T('[提示] 并行读取失败（{e}），改为逐个读取').format(e=e))
             results = [None] * len(paths)
     for k, p in enumerate(paths):
         if results[k] is None:
@@ -715,28 +713,28 @@ def _judge_peg(r: Region, s: Settings):
     level = "ok"
     interf = _real_interference(r, s)
     if r.gap_mean is not None and r.gap_mean < s.zero_gap:
-        msgs.append("零间隙" + (f"，局部穿插 {abs(r.gap_min):.3f}mm" if interf else ""))
+        msgs.append(_T('零间隙') + (_T('，局部穿插 {0:.3f}mm').format(abs(r.gap_min)) if interf else ""))
         level = "bad"
     elif interf:
-        msgs.append(f"干涉 {abs(r.gap_min):.3f}mm")
+        msgs.append(_T('干涉 {0:.3f}mm').format(abs(r.gap_min)))
         level = "bad"
     elif r.gap_mean < s.tol_min:
-        msgs.append("过紧")
+        msgs.append(_T('过紧'))
         level = "bad" if r.gap_mean < s.tol_min * 0.5 else "warn"
     elif r.gap_mean > s.tol_max:
-        msgs.append("过松")
+        msgs.append(_T('过松'))
         level = "bad" if r.gap_mean > s.tol_max * 2 else "warn"
     else:
-        msgs.append("合适")
+        msgs.append(_T('合适'))
     span = max(s.tol_max - s.tol_min, 0.02)
     if r.ecc is not None and r.ecc > 0.5 * span and r.ecc > 0.02:
-        msgs.append(f"偏心 {r.ecc:.3f}mm")
+        msgs.append(_T('偏心 {r_ecc:.3f}mm').format(r_ecc=r.ecc))
         if level == "ok":
             level = "warn"
     if r.end_gap is not None and r.end_gap < -s.interference_eps:
-        msgs.append("端部顶死")
+        msgs.append(_T('端部顶死'))
         level = "bad"
-    r.verdict = "，".join(msgs)
+    r.verdict = _T('，').join(msgs)
     r.level = level
 
 
@@ -877,15 +875,15 @@ def analyze_pair(a: Part, b: Part, s: Settings, sd=None):
             d = abs(r.gap_min)
             if not ok_p:
                 # 又深又窄：多半是网格不封闭导致的内外误判，无法确认
-                r.verdict, r.level = f"疑似穿插 {d:.3f}mm（网格不封闭，无法确认）", "warn"
+                r.verdict, r.level = _T('疑似穿插 {d:.3f}mm（网格不封闭，无法确认）').format(d=d), "warn"
             elif d < s.interference_eps:
-                r.verdict, r.level = "贴合（无缝）", "info"
+                r.verdict, r.level = _T('贴合（无缝）'), "info"
             elif d >= s.tol_min:
-                r.verdict, r.level = f"干涉 {d:.3f}mm", "bad"
+                r.verdict, r.level = _T('干涉 {d:.3f}mm').format(d=d), "bad"
             else:
-                r.verdict, r.level = f"轻微穿插 {d:.3f}mm", "warn"
+                r.verdict, r.level = _T('轻微穿插 {d:.3f}mm').format(d=d), "warn"
         else:
-            r.verdict = "贴合（无缝）" if abs(r.gap_mean) < 0.01 else f"缝隙约 {r.gap_mean:.3f}mm"
+            r.verdict = _T('贴合（无缝）') if abs(r.gap_mean) < 0.01 else _T('缝隙约 {r_gap_mean:.3f}mm').format(r_gap_mean=r.gap_mean)
             r.level = "info"
         regions.append(r)
 
@@ -987,7 +985,7 @@ def _check_pair(a, b, s):
     la = local_mesh(a.mesh, b.mesh, s)
     lb = local_mesh(b.mesh, a.mesh, s)
     if la is None or lb is None:
-        logs.append("   没有配合区域，跳过")
+        logs.append(_T('   没有配合区域，跳过'))
         return None, logs
     sd_ab = signed_distance_near(la, lb, s.search, s.interference_eps)
     sd_ba = signed_distance_near(lb, la, s.search, s.interference_eps)
@@ -995,7 +993,7 @@ def _check_pair(a, b, s):
     sd_ba = _confirm_inside(sd_ba, lb, a.mesh, s.interference_eps)
     na, nb = np.isfinite(sd_ab).sum(), np.isfinite(sd_ba).sum()
     if na < 3 and nb < 3:
-        logs.append("   没有配合区域，跳过")
+        logs.append(_T('   没有配合区域，跳过'))
         return None, logs
     # 用配合区域里顶点更多（更密）的一侧做主分析
     if nb > na:
@@ -1021,23 +1019,23 @@ def _check_pair(a, b, s):
             if abs(rmin) < s.tol_min:
                 rcount = 0   # 只是很浅的贴合误差，不单独报
     pr = PairResult(a, b, axis, regions, rmin, rcount, sd, la, lb)
-    already = any(r.level == "bad" and ("干涉" in r.verdict or "零间隙" in r.verdict or "穿插" in r.verdict)
+    already = any(r.level == "bad" and (contains(r.verdict, "干涉") or contains(r.verdict, "零间隙")
+                                        or contains(r.verdict, "穿插"))
                   for r in regions)
     if rcount and not already:
         if rsure:
             regions.append(Region(kind="反向干涉", index=1, gap_min=rmin, verdict=
-                                  f"{b.name} 有 {rcount} 个顶点插入 {a.name}，最深 {abs(rmin):.3f}mm", level="bad"))
+                                  _T('{b_name} 有 {rcount} 个顶点插入 {a_name}，最深 {0:.3f}mm').format(abs(rmin), b_name=b.name, rcount=rcount, a_name=a.name), level="bad"))
         else:
             regions.append(Region(kind="反向干涉", index=1, gap_min=rmin, verdict=
-                                  f"疑似：{b.name} 有 {rcount} 个顶点在 {a.name} 内侧 {abs(rmin):.3f}mm"
-                                  f"（网格不封闭，无法确认）", level="warn"))
-    logs.append(f"   找到 {len(pr.pegs)} 个桩位，{len(regions) - len(pr.pegs)} 个其他区域")
+                                  _T('疑似：{b_name} 有 {rcount} 个顶点在 {a_name} 内侧 {0:.3f}mm（网格不封闭，无法确认）').format(abs(rmin), b_name=b.name, rcount=rcount, a_name=a.name), level="warn"))
+    logs.append(_T('   找到 {0} 个桩位，{1} 个其他区域').format(len(pr.pegs), len(regions) - len(pr.pegs)))
     if s.do_pegwall and pr.pegs:
         try:
             import pegcheck_pegwall as pegwall
             logs += pegwall.check_pair(pr, s, __import__(__name__))
         except Exception as e:      # 不影响其他检测结果
-            logs.append(f"   [提示] 桩位穿出/孔壁检查失败：{e}")
+            logs.append(_T('   [提示] 桩位穿出/孔壁检查失败：{e}').format(e=e))
     if s.do_undercut:
         logs.append(_check_undercut(pr, s))
     return pr, logs
@@ -1078,16 +1076,16 @@ def _check_undercut(pr: PairResult, s: Settings):
     if res["free"]:
         d = res["dir"]
         pr.pull = tuple(float(x) for x in d)
-        return f"   倒扣：无（{pr.a.name} 可沿 ({d[0]:.2f}, {d[1]:.2f}, {d[2]:.2f}) 直线拔出）"
+        return _T('   倒扣：无（{pr_a_name} 可沿 ({0:.2f}, {1:.2f}, {2:.2f}) 直线拔出）').format(d[0], d[1], d[2], pr_a_name=pr.a.name)
     depth = res["depth"]
-    amount = f"超过 {depth:.0f}mm" if depth >= 5 else f"约 {depth:.2f}mm"
+    amount = _T('超过 {depth:.0f}mm').format(depth=depth) if depth >= 5 else _T('约 {depth:.2f}mm').format(depth=depth)
     sure = _side(pr.a.mesh).get("closed", True) and _side(pr.b.mesh).get("closed", True)
     if depth >= s.tol_min:
-        verdict, level = f"倒扣：直线装不进去，挡住量{amount}", "bad"
+        verdict, level = _T('倒扣：直线装不进去，挡住量{amount}').format(amount=amount), "bad"
     else:
-        verdict, level = f"轻微倒扣：装的时候会卡一下，挡住量{amount}", "warn"
+        verdict, level = _T('轻微倒扣：装的时候会卡一下，挡住量{amount}').format(amount=amount), "warn"
     if not sure:
-        verdict, level = f"疑似{verdict}（网格有开口，请核对）", "warn"
+        verdict, level = _T('疑似{verdict}（网格有开口，请核对）').format(verdict=verdict), "warn"
     d = res["dir"]
     pr.regions.append(Region(
         kind="倒扣", index=1, area=res["area"], verdict=verdict, level=level,
@@ -1109,18 +1107,18 @@ def check_all(parts, s, log=print, progress=None):
     pairs.sort(key=lambda ij: -(len(parts[ij[0]].mesh.faces) + len(parts[ij[1]].mesh.faces)))
     workers = resolve_workers(s, max(len(pairs), 1))
     threads, ram = hardware_info()
-    log(f"共 {len(pairs)} 对零件需要检测；电脑 {threads} 线程 / {ram:.0f} GB 内存，同时检测 {workers} 对")
+    log(_T('共 {0} 对零件需要检测；电脑 {threads} 线程 / {ram:.0f} GB 内存，同时检测 {workers} 对').format(len(pairs), threads=threads, ram=ram, workers=workers))
     for p in parts:
         _prewarm(p.mesh)
         _side(p.mesh)["closed"] = _side(p.mesh)["watertight"]
     out = [None] * len(pairs)
     if progress:
-        progress(0, len(pairs), "开始")
+        progress(0, len(pairs), _T('开始'))
     if workers <= 1:
         for k, (i, j) in enumerate(pairs):
             if progress:
                 progress(k, len(pairs), f"{parts[i].name} <-> {parts[j].name}")
-            log(f"检测 {parts[i].name} <-> {parts[j].name} ...")
+            log(_T('检测 {0} <-> {1} ...').format(parts[i].name, parts[j].name))
             out[k], logs = _check_pair(parts[i], parts[j], s)
             for m in logs:
                 log(m)
@@ -1147,7 +1145,7 @@ def check_all(parts, s, log=print, progress=None):
     if getattr(s, "gpu_mode", "关") != "关":
         log(perf.gpu_status())
     if progress:
-        progress(len(pairs), len(pairs), "完成")
+        progress(len(pairs), len(pairs), _T('完成'))
     return results
 
 
@@ -1195,7 +1193,7 @@ def export_heatmap(pr: PairResult, s: Settings, folder):
     col = region_colors(pr, s)
     m = pr.a_mesh
     verts = m.vertices / s.unit_scale  # 还原到 ZBrush 原单位，方便叠回去
-    obj_path = os.path.join(folder, safe + "_间隙色图.obj")
+    obj_path = os.path.join(folder, safe + _T('_间隙色图.obj'))
     with open(obj_path, "w", encoding="utf-8") as f:
         f.write("# PegCheck gap heatmap\n")
         f.write("\n".join(f"v {x:.6f} {y:.6f} {z:.6f}" for x, y, z in verts))
@@ -1206,7 +1204,7 @@ def export_heatmap(pr: PairResult, s: Settings, folder):
         f.write("g " + safe + "\n")
         f.write("\n".join(f"f {a + 1} {b + 1} {c + 1}" for a, b, c in m.faces))
         f.write("\n")
-    ply_path = os.path.join(folder, safe + "_间隙色图.ply")
+    ply_path = os.path.join(folder, safe + _T('_间隙色图.ply'))
     out = trimesh.Trimesh(verts, m.faces, process=False)
     out.visual.vertex_colors = np.hstack([col, np.full((len(col), 1), 255, np.uint8)])
     out.export(ply_path)
@@ -1222,13 +1220,13 @@ def _fmt(x, nd=3):
 
 def rows_for(pr: PairResult):
     for r in pr.regions:
-        yield [pr.title, f"{r.kind}{r.index}", r.gender, _fmt(r.diameter, 2),
+        yield [pr.title, f"{_T(r.kind)}{r.index}", _T(r.gender), _fmt(r.diameter, 2),
                _fmt(r.gap_min), _fmt(r.gap_mean), _fmt(r.gap_max), _fmt(r.ecc),
                _fmt(r.end_gap), r.verdict, r.level]
 
 
-HEADERS = ["零件对", "区域", "凸/凹(A侧)", "直径mm", "最小间隙", "平均间隙", "最大间隙",
-           "偏心", "端部间隙", "结论", "等级"]
+HEADERS = [_T('零件对'), _T('区域'), _T('凸/凹(A侧)'), _T('直径mm'), _T('最小间隙'), _T('平均间隙'), _T('最大间隙'),
+           _T('偏心'), _T('端部间隙'), _T('结论'), _T('等级')]
 
 
 def export_csv(results, path, healths=None):
@@ -1241,36 +1239,35 @@ def export_csv(results, path, healths=None):
                 w.writerow(row)
         if healths:
             w.writerow([])
-            w.writerow(["零件", "体积mm³", "树脂g", "壳", "破洞", "环", "体积变化%", "问题类型", "说明", "等级"])
+            w.writerow([_T('零件'), _T('体积mm³'), _T('树脂g'), _T('壳'), _T('破洞'), _T('环'), _T('体积变化%'), _T('问题类型'), _T('说明'), _T('等级')])
             for h in healths:
                 dv = f"{h.compare['dvol']:+.1f}" if h.compare else ""
                 base = [h.name, f"{h.volume:.1f}", f"{h.resin_g:.1f}", h.shells, h.holes, h.genus, dv]
                 if not h.issues:
-                    w.writerow(base + ["", "正常", "ok"])
+                    w.writerow(base + ["", _T('正常'), "ok"])
                 for i in h.issues:
-                    w.writerow(base + [i.kind, i.verdict, i.level])
+                    w.writerow(base + [_T(i.kind), i.verdict, i.level])
 
 
 def _health_html(healths, s, color):
     import html
-    out = [f"<h2>零件体检</h2><p class='muted'>最小壁厚 {s.min_wall:.2f} mm · 薄区至少 {s.thin_min_area:g} mm² 才列出 · "
-           f"树脂用量按 1.12 g/cm³ 估算</p>"]
+    out = [_T("<h2>零件体检</h2><p class='muted'>最小壁厚 {s_min_wall:.2f} mm · 薄区至少 {s_thin_min_area:g} mm² 才列出 · 树脂用量按 1.12 g/cm³ 估算</p>").format(s_min_wall=s.min_wall, s_thin_min_area=s.thin_min_area)]
     has_cmp = any(h.compare for h in healths)
-    out.append("<table><tr><th>零件</th><th>体积 mm³</th><th>树脂 g</th><th>壳</th><th>破洞</th><th>环</th>"
-               + ("<th>对比原件</th>" if has_cmp else "") + "<th>问题</th></tr>")
+    out.append(_T('<table><tr><th>零件</th><th>体积 mm³</th><th>树脂 g</th><th>壳</th><th>破洞</th><th>环</th>')
+               + (_T('<th>对比原件</th>') if has_cmp else "") + _T('<th>问题</th></tr>'))
     order = {"bad": 0, "warn": 1, "info": 2, "ok": 3}
     for h in sorted(healths, key=lambda h: (order.get(h.worst_level, 3), h.name)):
         cmp = ""
         if has_cmp:
             c = h.compare
-            cmp = (f"<td>体积 {c['dvol']:+.1f}%<br>环 {c['genus0']}→{c['genus1']}</td>" if c else "<td>-</td>")
-        iss = "<br>".join(f"<span class='tag' style='background:{color[i.level]}'>{html.escape(i.kind)}</span> "
-                          f"{html.escape(i.verdict)}" for i in h.issues) or "正常"
+            cmp = (_T('<td>体积 {0:+.1f}%<br>环 {1}→{2}</td>').format(c['dvol'], c['genus0'], c['genus1']) if c else "<td>-</td>")
+        iss = "<br>".join(f"<span class='tag' style='background:{color[i.level]}'>{html.escape(_T(i.kind))}</span> "
+                          f"{html.escape(i.verdict)}" for i in h.issues) or _T('正常')
         out.append(f"<tr><td>{html.escape(h.name)}</td><td>{h.volume:,.1f}</td><td>{h.resin_g:.1f}</td>"
                    f"<td>{h.shells}</td><td>{h.holes}</td><td>{h.genus}</td>{cmp}"
                    f"<td style='text-align:left'>{iss}</td></tr>")
     tot = sum(h.volume for h in healths)
-    out.append(f"</table><p class='muted'>合计体积 {tot:,.0f} mm³，树脂约 {tot / 1000 * 1.12:.0f} g（不含支撑）。</p>")
+    out.append(_T("</table><p class='muted'>合计体积 {tot:,.0f} mm³，树脂约 {0:.0f} g（不含支撑）。</p>").format(tot / 1000 * 1.12, tot=tot))
     return out
 
 
@@ -1282,10 +1279,12 @@ def export_html(results, s: Settings, path, parts=None, healths=None):
     npeg = sum(len(p.pegs) for p in results)
     nbad = sum(1 for p in results for r in p.regions if r.level == "bad")
     nwarn = sum(1 for p in results for r in p.regions if r.level == "warn")
-    out.append(f"""<!doctype html><html lang="zh"><head><meta charset="utf-8">
-<title>桩位公差检测报告</title><meta name="viewport" content="width=device-width,initial-scale=1">
+    title = _T('手办桩位公差检测报告')
+    font = {"zh": '"Microsoft YaHei"', "en": '"Segoe UI"', "ja": '"Yu Gothic UI","Meiryo"'}[i18n.LANG]
+    out.append(f"""<!doctype html><html lang="{i18n.html_lang()}"><head><meta charset="utf-8">
+<title>{title}</title><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-body{{font-family:"Microsoft YaHei",system-ui,sans-serif;margin:24px;color:#222;background:#fafafa}}
+body{{font-family:{font},system-ui,sans-serif;margin:24px;color:#222;background:#fafafa}}
 h1{{font-size:22px}} h2{{font-size:17px;margin-top:28px}}
 table{{border-collapse:collapse;width:100%;background:#fff;font-size:13px}}
 th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:#f0f0f3}}
@@ -1293,29 +1292,26 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
 .sum{{display:flex;gap:16px;flex-wrap:wrap}} .card{{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px 16px}}
 .card b{{font-size:22px;display:block}} .muted{{color:#777;font-size:12px}}
 </style></head><body>
-<h1>手办桩位公差检测报告</h1>
-<p class="muted">{datetime.datetime.now():%Y-%m-%d %H:%M} · 目标单边间隙 {s.tol_min:.2f}–{s.tol_max:.2f} mm ·
-搜索半径 {s.search:.2f} mm · 1 模型单位 = {s.unit_scale:g} mm</p>
+<h1>{title}</h1>
+<p class="muted">{datetime.datetime.now():%Y-%m-%d %H:%M} · {_T('目标单边间隙')} {s.tol_min:.2f}–{s.tol_max:.2f} mm ·
+{_T('搜索半径')} {s.search:.2f} mm · {_T('1 模型单位 =')} {s.unit_scale:g} mm</p>
 <div class="sum">
-<div class="card"><b>{len(results)}</b>零件配合对</div>
-<div class="card"><b>{npeg}</b>桩位</div>
-<div class="card"><b style="color:{color['bad']}">{nbad}</b>不合格</div>
-<div class="card"><b style="color:{color['warn']}">{nwarn}</b>需注意</div></div>""")
+<div class="card"><b>{len(results)}</b>{_T('零件配合对')}</div>
+<div class="card"><b>{npeg}</b>{_T('桩位')}</div>
+<div class="card"><b style="color:{color['bad']}">{nbad}</b>{_T('不合格')}</div>
+<div class="card"><b style="color:{color['warn']}">{nwarn}</b>{_T('需注意')}</div></div>""")
     if parts:
-        out.append("<h2>零件</h2><table><tr><th>名称</th><th>顶点数</th><th>尺寸 mm</th><th>封闭</th></tr>")
+        out.append(_T('<h2>零件</h2><table><tr><th>名称</th><th>顶点数</th><th>尺寸 mm</th><th>封闭</th></tr>'))
         for p in parts:
             e = p.mesh.extents
-            out.append(f"<tr><td>{html.escape(p.name)}</td><td>{len(p.mesh.vertices):,}</td>"
-                       f"<td>{e[0]:.1f} × {e[1]:.1f} × {e[2]:.1f}</td>"
-                       f"<td>{'是' if p.mesh.is_watertight else '<b style=color:#e5484d>否</b>'}</td></tr>")
+            out.append(_T('<tr><td>{0}</td><td>{1:,}</td><td>{2:.1f} × {3:.1f} × {4:.1f}</td><td>{5}</td></tr>').format(html.escape(p.name), len(p.mesh.vertices), e[0], e[1], e[2], _T('是') if p.mesh.is_watertight else '<b style=color:#e5484d>' + _T('否') + '</b>'))
         out.append("</table>")
     for pr in results:
         ax = pr.axis
-        out.append(f"<h2>{html.escape(pr.title)}</h2><p class='muted'>分析侧 A = {html.escape(pr.a.name)}，"
-                   f"插入方向 ≈ ({ax[0]:.2f}, {ax[1]:.2f}, {ax[2]:.2f})"
-                   + (f" · 无倒扣，A 拔出方向 ({pr.pull[0]:.2f}, {pr.pull[1]:.2f}, {pr.pull[2]:.2f})" if pr.pull else "")
+        out.append(_T("<h2>{0}</h2><p class='muted'>分析侧 A = {1}，插入方向 ≈ ({2:.2f}, {3:.2f}, {4:.2f})").format(html.escape(pr.title), html.escape(pr.a.name), ax[0], ax[1], ax[2])
+                   + (_T(' · 无倒扣，A 拔出方向 ({0:.2f}, {1:.2f}, {2:.2f})').format(pr.pull[0], pr.pull[1], pr.pull[2]) if pr.pull else "")
                    + "</p>")
-        out.append("<table><tr>" + "".join(f"<th>{h}</th>" for h in HEADERS[1:10]) + "<th>位置(原单位)</th></tr>")
+        out.append("<table><tr>" + "".join(f"<th>{h}</th>" for h in HEADERS[1:10]) + _T('<th>位置(原单位)</th></tr>'))
         for r, row in zip(pr.regions, rows_for(pr)):
             c = color[r.level]
             cells = "".join(f"<td>{html.escape(str(x))}</td>" for x in row[1:9])
@@ -1325,10 +1321,6 @@ th,td{{border:1px solid #ddd;padding:6px 8px;text-align:center}} th{{background:
         out.append("</table>")
     if healths:
         out.extend(_health_html(healths, s, color))
-    out.append("<p class='muted'>间隙均为单边值（直径方向间隙 ≈ 2 × 单边）。负数 = 穿插干涉。"
-               "偏心 = 桩与孔中心错开的距离。端部间隙 = 桩头到孔底。"
-               f"桩位穿出 = 装好位置下桩有一部分落在被装配件外面、从外面看得见（“最小间隙”列为负的伸出量）；"
-               f"孔壁过薄 = 孔周围剩余壁厚低于 {s.peg_min_wall:.1f} mm（“最小间隙”列为最薄壁厚），"
-               f"翻硅胶模易成破孔。</p></body></html>")
+    out.append(_T("<p class='muted'>间隙均为单边值（直径方向间隙 ≈ 2 × 单边）。负数 = 穿插干涉。偏心 = 桩与孔中心错开的距离。端部间隙 = 桩头到孔底。桩位穿出 = 装好位置下桩有一部分落在被装配件外面、从外面看得见（“最小间隙”列为负的伸出量）；孔壁过薄 = 孔周围剩余壁厚低于 {s_peg_min_wall:.1f} mm（“最小间隙”列为最薄壁厚），翻硅胶模易成破孔。</p></body></html>").format(s_peg_min_wall=s.peg_min_wall))
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out))

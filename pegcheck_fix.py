@@ -13,6 +13,7 @@
 只用平面（低阶曲面没做）；只考虑这两个零件之间。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T, contains
 
 import math
 import os
@@ -55,8 +56,8 @@ class Plan:
     @property
     def status(self):
         if not self.checked:
-            return "未复验"
-        return "合格" if self.ok else "不合格"
+            return _T('未复验')
+        return _T('合格') if self.ok else _T('不合格')
 
 
 @dataclass
@@ -87,8 +88,7 @@ def to_solid(mesh, name):
     s = m3.Manifold(m3.Mesh(np.ascontiguousarray(mesh.vertices, np.float32),
                             np.ascontiguousarray(mesh.faces, np.uint32)))
     if s.status() != m3.Error.NoError or s.is_empty() or s.volume() <= 0:
-        raise FixError(f"{name} 不是封闭、朝外的实体网格（{s.status()}），没法做实体切分。"
-                       f"请先在 ZBrush 里 Close Holes / DynaMesh 后再导出。")
+        raise FixError(_T('{name} 不是封闭、朝外的实体网格（{0}），没法做实体切分。请先在 ZBrush 里 Close Holes / DynaMesh 后再导出。').format(s.status(), name=name))
     return s
 
 
@@ -182,7 +182,7 @@ def _below_top(solid, n, z0, z1, max_cells=360_000):
         F = F[:, ::-1]
     out = m3.Manifold(m3.Mesh(np.ascontiguousarray(V, np.float32), np.ascontiguousarray(F, np.uint32)))
     if out.status() != m3.Error.NoError:
-        raise FixError(f"高度场实体生成失败：{out.status()}")
+        raise FixError(_T('高度场实体生成失败：{0}').format(out.status()))
     return out
 
 
@@ -229,7 +229,7 @@ def build_candidates(pr, s, gap, log):
     sd_b = core.signed_distance_near(lb, la, s.search, s.interference_eps)
     near_b = np.isfinite(sd_b) & (sd_b <= lim)
     if near_a.sum() < 10 and near_b.sum() < 10:
-        raise FixError("两个零件几乎没有接触，找不到接缝。")
+        raise FixError(_T('两个零件几乎没有接触，找不到接缝。'))
     uc_reg = next((r for r in pr.regions if r.kind == "倒扣"), None)
     blocked = np.zeros(len(la.vertices), bool)
     if uc_reg is not None and uc_reg.vert_idx is not None:
@@ -273,12 +273,12 @@ def build_candidates(pr, s, gap, log):
         n, cen, rms = _fit_plane(R)
         if ring_fit is None:
             ring_fit = (n if n @ ref >= 0 else -n, cen, rms)
-        add(n, "接缝拟合" if k == 0 else f"接缝拟合{k + 1}")
+        add(n, _T('接缝拟合') if k == 0 else _T('接缝拟合{0}').format(k + 1))
     if "局部" in scopes and scopes["局部"][1]:
         n, cen, rms = _fit_plane(np.vstack(scopes["局部"][1]))
-        add(n, "卡住处接缝拟合")
+        add(n, _T('卡住处接缝拟合'))
     if uc_reg is not None:
-        add(ref, "最省削的装入方向")
+        add(ref, _T('最省削的装入方向'))
     # 受保护的桩：桩轴必须和装入方向一致，否则装不进去
     protect = []
     for r in pr.pegs:
@@ -287,13 +287,12 @@ def build_candidates(pr, s, gap, log):
         if uc_reg is not None and blocked[r.vert_idx].mean() > 0.05:
             continue                     # 倒扣就卡在这个“桩”上：它是要切的东西，不保护
         protect.append(r)
-        add(r.feats["axis"], "桩轴")
-    add(pr.axis, "配合主轴")
+        add(r.feats["axis"], _T('桩轴'))
+    add(pr.axis, _T('配合主轴'))
     if ring_fit is None:
         ring_fit = (normals[0][0], pts.mean(0), 0.0)
     if ring_fit[2] > 0:
-        log(f"接缝拟合平面：法向 ({ring_fit[0][0]:.2f}, {ring_fit[0][1]:.2f}, {ring_fit[0][2]:.2f})，"
-            f"接缝离平面均方根 {ring_fit[2]:.2f} mm；接缝 {len(rings)} 段")
+        log(_T('接缝拟合平面：法向 ({0:.2f}, {1:.2f}, {2:.2f})，接缝离平面均方根 {3:.2f} mm；接缝 {4} 段').format(ring_fit[0][0], ring_fit[0][1], ring_fit[0][2], ring_fit[2], len(rings)))
     cands = []
     for scope, (sp, sr) in scopes.items():
         for n, src in normals:
@@ -305,7 +304,7 @@ def build_candidates(pr, s, gap, log):
                 if all(abs(c - x) > 0.3 for x in uniq):
                     uniq.append(float(c))
             for c in uniq:
-                cands.append((n, c, f"{scope}·{src}", _angle(n, ring_fit[0]), scope))
+                cands.append((n, c, _T(scope) + "·" + src, _angle(n, ring_fit[0]), scope))
     # 填缝的外胀量：比两件之间实际的配合缝稍大（缝太大填不上时，复验会报“切穿”）
     g = np.concatenate([sd_a[near_a], sd_b[near_b]])
     g = g[g > 0]
@@ -384,13 +383,12 @@ def plan(pr, s, gap=None, min_wall=1.5, top=4, max_check=8, log=print, progress=
     A, B = pr.a, pr.b
     SA, SB = to_solid(A.mesh, A.name), to_solid(B.mesh, B.name)
     cands, ctx = build_candidates(pr, s, gap, say)
-    say(f"候选切面 {len(cands)} 个（{len({id(c[0]) for c in cands})} 个方向，切分范围 {'/'.join(ctx['scopes'])}），切面间隙 {gap:.2f} mm，"
-        f"最小壁厚要求 {min_wall:.1f} mm；保护桩位 {len(ctx['protect'])} 个")
+    say(_T('候选切面 {0} 个（{1} 个方向，切分范围 {2}），切面间隙 {gap:.2f} mm，最小壁厚要求 {min_wall:.1f} mm；保护桩位 {3} 个').format(len(cands), len({id(c[0]) for c in cands}), '/'.join(_T(k) for k in ctx['scopes']), len(ctx['protect']), gap=gap, min_wall=min_wall))
     zones = {}
     plans = []
     for k, (n, c, src, tilt, scope) in enumerate(cands):
         if progress:
-            progress(k, len(cands), "估算切面")
+            progress(k, len(cands), _T('估算切面'))
         z = zones.get((id(n), scope))
         if z is None:
             z = zones[(id(n), scope)] = _Zone(n, ctx["scopes"][scope], SA, SB, ctx["protect"], gap, s, ctx["fill_d"])
@@ -410,15 +408,14 @@ def plan(pr, s, gap=None, min_wall=1.5, top=4, max_check=8, log=print, progress=
             break
         checked += 1
         if progress:
-            progress(checked, min(max_check, len(plans)), f"复验方案 {p.no}")
-        say(f"复验方案 {p.no}：{p.source}，法向 ({p.normal[0]:.2f}, {p.normal[1]:.2f}, {p.normal[2]:.2f})，"
-            f"位置 {p.offset:.2f}，换边体积 {p.moved:.1f} mm³")
+            progress(checked, min(max_check, len(plans)), _T('复验方案 {p_no}').format(p_no=p.no))
+        say(_T('复验方案 {p_no}：{p_source}，法向 ({0:.2f}, {1:.2f}, {2:.2f})，位置 {p_offset:.2f}，换边体积 {p_moved:.1f} mm³').format(p.normal[0], p.normal[1], p.normal[2], p_no=p.no, p_source=p.source, p_offset=p.offset, p_moved=p.moved))
         try:
             _verify(p, pr, s, SA, SB, gap, min_wall, base, say)
         except Exception as e:      # 某个方案布尔失败不影响其他方案
             p.checked, p.ok = True, False
-            p.problems.append(f"生成失败：{e}")
-            say(f"   生成失败：{e}")
+            p.problems.append(_T('生成失败：{e}').format(e=e))
+            say(_T('   生成失败：{e}').format(e=e))
     if not any(p.ok for p in plans):
         _diagnose(pr, ctx, say, plans)
     order = {True: 0, False: 1}
@@ -431,10 +428,9 @@ def plan(pr, s, gap=None, min_wall=1.5, top=4, max_check=8, log=print, progress=
 def _diagnose(pr, ctx, say, plans=()):
     """全部方案都不合格时，看看是不是接触处本身太薄（薄片、发丝），平面切分怎么切都会切断。"""
     from scipy.spatial import cKDTree
-    lost = [p for p in plans if any("切完没有了" in q for q in p.problems)]
+    lost = [p for p in plans if any(contains(q, "切完没有了") for q in p.problems)]
     if lost and len(lost) >= len([p for p in plans if p.checked]) / 2:
-        say("诊断：倒扣卡在桩本身上（例如桩头比孔口大），平面切分要么把桩切掉、要么把桩并进对方，"
-            "会改变桩结构，不适合自动修。建议改桩：削小桩头 / 扩大孔口，或换成直桩。")
+        say(_T('诊断：倒扣卡在桩本身上（例如桩头比孔口大），平面切分要么把桩切掉、要么把桩并进对方，会改变桩结构，不适合自动修。建议改桩：削小桩头 / 扩大孔口，或换成直桩。'))
         return
     pts = ctx["scopes"]["整圈"]
     for part in (pr.a, pr.b):
@@ -446,11 +442,9 @@ def _diagnose(pr, ctx, say, plans=()):
         t = health.thickness_at(V, N, V[idx], N[idx], 4.0, h, tree=tree)
         t = t[np.isfinite(t)]
         if len(t) and np.median(t) < 1.5:
-            say(f"诊断：{part.name} 在接触处本身只有约 {np.median(t):.2f} mm 厚（薄片 / 细条），"
-                f"任何平面切分都会把它切断，不适合自动修。建议手动处理：只削另一件一点点（挡住量很小时），"
-                f"或改分件位置。")
+            say(_T('诊断：{part_name} 在接触处本身只有约 {0:.2f} mm 厚（薄片 / 细条），任何平面切分都会把它切断，不适合自动修。建议手动处理：只削另一件一点点（挡住量很小时），或改分件位置。').format(np.median(t), part_name=part.name))
             return
-    say("诊断：所有候选切面都不合格（原因见表格）。可以调小最小壁厚 / 切面间隙后重新计算，或手动修。")
+    say(_T('诊断：所有候选切面都不合格（原因见表格）。可以调小最小壁厚 / 切面间隙后重新计算，或手动修。'))
 
 
 def real_pegs(pr):
@@ -480,17 +474,17 @@ def _verify(p, pr, s, SA, SB, gap, min_wall, base, say):
     # 碎块 / 切穿 / 新增环
     for name, s0, s1 in ((A.name, SA, sa), (B.name, SB, sb)):
         if s1.is_empty() or s1.volume() < 0.05 * s0.volume():
-            probs.append(f"{name} 几乎被切光")
+            probs.append(_T('{name} 几乎被切光').format(name=name))
             continue
         n0 = sum(x.volume() > 0.5 for x in s0.decompose())
         n1 = sum(x.volume() > 0.5 for x in s1.decompose())
         if n1 > n0:
-            probs.append(f"{name} 被切成 {n1} 块（原来 {n0} 块）：切穿了")
+            probs.append(_T('{name} 被切成 {n1} 块（原来 {n0} 块）：切穿了').format(name=name, n1=n1, n0=n0))
         if s1.genus() > s0.genus():
-            probs.append(f"{name} 新增 {s1.genus() - s0.genus()} 个环（切出了穿通的洞）")
+            probs.append(_T('{name} 新增 {0} 个环（切出了穿通的洞）').format(s1.genus() - s0.genus(), name=name))
     if probs:
         p.ok = False
-        say("   " + "；".join(probs))
+        say("   " + _T('；').join(probs))
         return
     # 外形：两件合起来和原来比，多出 / 少了多少（不算切面和侧壁留的间隙）
     z = p._zone
@@ -501,13 +495,12 @@ def _verify(p, pr, s, SA, SB, gap, min_wall, base, say):
     p.extra = ((U1 - U0) - z.fill).volume()
     fv = z.fill.volume()
     if fv > 0.05:
-        p.notes.append(f"旧接缝的配合缝在切分区内已填实（约 {fv:.1f} mm³），旧接缝口可能留下不到 "
-                       f"{z.fill_d:.2f} mm 的小台阶，打磨即可")
+        p.notes.append(_T('旧接缝的配合缝在切分区内已填实（约 {fv:.1f} mm³），旧接缝口可能留下不到 {z_fill_d:.2f} mm 的小台阶，打磨即可').format(fv=fv, z_fill_d=z.fill_d))
     p.lost = ((U0 - U1) - seam).volume()
     if p.extra > 0.5:
-        p.notes.append(f"接缝处外形多出约 {p.extra:.1f} mm³（填配合缝带出的小凸边，打磨即可）")
+        p.notes.append(_T('接缝处外形多出约 {p_extra:.1f} mm³（填配合缝带出的小凸边，打磨即可）').format(p_extra=p.extra))
     if p.lost > 0.5:
-        probs.append(f"外形少了约 {p.lost:.1f} mm³（切出了新的开口/缺肉）")
+        probs.append(_T('外形少了约 {p_lost:.1f} mm³（切出了新的开口/缺肉）').format(p_lost=p.lost))
     # 装配复验：倒扣 + 桩位穿出 / 孔壁
     na = core.Part(A.name, p.a_new, A.source)
     nb = core.Part(B.name, p.b_new, B.source)
@@ -518,33 +511,32 @@ def _verify(p, pr, s, SA, SB, gap, min_wall, base, say):
     res, _ = core._check_pair(na, nb, s2)
     p.pair = res
     if res is None:
-        p.undercut = "分开了（无接触）"
+        p.undercut = _T('分开了（无接触）')
     else:
         uc = [r for r in res.regions if r.kind == "倒扣"]
         if uc:
-            p.undercut = f"仍有倒扣 {uc[0].feats['depth']:.2f}mm"
+            p.undercut = _T('仍有倒扣 {0:.2f}mm').format(uc[0].feats['depth'])
             if uc[0].level == "bad":
-                probs.append(f"仍然直线装不进去（挡住约 {uc[0].feats['depth']:.2f} mm）")
+                probs.append(_T('仍然直线装不进去（挡住约 {0:.2f} mm）').format(uc[0].feats['depth']))
             else:
-                p.notes.append("装的时候会轻微卡一下")
+                p.notes.append(_T('装的时候会轻微卡一下'))
         else:
             d = res.pull
-            p.undercut = "可直线装入" + (f"（{d[0]:.2f}, {d[1]:.2f}, {d[2]:.2f}）" if d else "")
+            p.undercut = _T('可直线装入') + (_T('（{0:.2f}, {1:.2f}, {2:.2f}）').format(d[0], d[1], d[2]) if d else "")
         # 不改桩结构：原来的桩切完还得在（倒扣就卡在桩上时，切分可能把整根桩并进对方）
         newc = [np.asarray(q.feats["c_mm"]) for q in res.pegs if "c_mm" in q.feats]
         for r0 in real_pegs(pr):
             c0 = np.asarray(r0.feats["c_mm"])
             if not any(np.linalg.norm(c0 - c1) < max(1.0, 0.5 * r0.diameter) for c1 in newc):
-                probs.append(f"原来的{r0.kind}{r0.index}（直径 {r0.diameter:.1f} mm）切完没有了"
-                             f"（被切掉或并进了对方），会改变桩结构")
+                probs.append(_T('原来的{r0_kind}{r0_index}（直径 {r0_diameter:.1f} mm）切完没有了（被切掉或并进了对方），会改变桩结构').format(r0_kind=_T(r0.kind), r0_index=r0.index, r0_diameter=r0.diameter))
         for r in res.regions:
             if r.kind in ("桩位穿出", "孔壁过薄"):
                 if (r.kind, r.feats.get("peg")) in base:
-                    p.notes.append(f"原来就有：{r.verdict}")
+                    p.notes.append(_T('原来就有：{r_verdict}').format(r_verdict=r.verdict))
                 elif r.kind == "桩位穿出" or r.level == "bad" or r.feats.get("wall", 9) < min_wall:
                     probs.append(r.verdict)
             elif r.level == "bad" and r.kind in ("其他接近区域", "反向干涉", "贴合面"):
-                probs.append(f"切完后有穿插：{r.verdict}")
+                probs.append(_T('切完后有穿插：{r_verdict}').format(r_verdict=r.verdict))
     # 壁厚：只看切完以后新出现的薄区
     sw = core.Settings(**{**s.__dict__, "min_wall": min_wall, "thin_min_area": 0.5})
     for name, orig, newm, attr in ((A.name, A, p.a_new, "wall_a"), (B.name, B, p.b_new, "wall_b")):
@@ -553,9 +545,9 @@ def _verify(p, pr, s, SA, SB, gap, min_wall, base, say):
         if thin:
             w = min(i.value for i in thin)
             setattr(p, attr, w)
-            probs.append(f"{name} 切完出现 {w:.2f} mm 的薄壁（要求 ≥ {min_wall:.1f}）")
+            probs.append(_T('{name} 切完出现 {w:.2f} mm 的薄壁（要求 ≥ {min_wall:.1f}）').format(name=name, w=w, min_wall=min_wall))
     p.ok = not probs
-    say("   " + ("合格：" + p.undercut if p.ok else "不合格：" + "；".join(probs)))
+    say("   " + (_T('合格：') + p.undercut if p.ok else _T('不合格：') + _T('；').join(probs)))
 
 
 # --------------------------------------------------------------------------- #
@@ -571,20 +563,20 @@ def export(fix: FixResult, p: Plan, folder, s):
     out = []
     for part, mesh in ((fix.a, p.a_new), (fix.b, p.b_new)):
         ext = ".obj" if part.source.lower().endswith(".obj") else ".stl"
-        path = os.path.join(folder, f"{_safe(part.name)}_切分修复_方案{p.no}{ext}")
+        path = os.path.join(folder, _T('{0}_切分修复_方案{p_no}{ext}').format(_safe(part.name), p_no=p.no, ext=ext))
         if os.path.abspath(path) == os.path.abspath(part.source or ""):
-            raise FixError("输出文件和原件同名，已停止（不覆盖原件）")
+            raise FixError(_T('输出文件和原件同名，已停止（不覆盖原件）'))
         m = trimesh.Trimesh(mesh.vertices / s.unit_scale, mesh.faces, process=False)
         m.export(path)
         out.append(path)
-    csv = os.path.join(folder, "切分方案对比.csv")
+    csv = os.path.join(folder, _T('切分方案对比.csv'))
     write_csv(fix, csv)
     out.append(csv)
     return out
 
 
-PLAN_HEADERS = ["方案", "结论", "法向来源", "法向", "切面位置", "与接缝夹角°", "换边体积mm³",
-                "装配复验", "A新薄壁mm", "B新薄壁mm", "问题", "备注"]
+PLAN_HEADERS = [_T('方案'), _T('结论'), _T('法向来源'), _T('法向'), _T('切面位置'), _T('与接缝夹角°'), _T('换边体积mm³'),
+                _T('装配复验'), _T('A新薄壁mm'), _T('B新薄壁mm'), _T('问题'), _T('备注')]
 
 
 def plan_row(p):
@@ -592,15 +584,15 @@ def plan_row(p):
     return [p.no, p.status, p.source, f"({n[0]:.3f}, {n[1]:.3f}, {n[2]:.3f})", f"{p.offset:.3f}",
             f"{p.tilt:.1f}", f"{p.moved:.1f}", p.undercut,
             "-" if p.wall_a is None else f"{p.wall_a:.2f}", "-" if p.wall_b is None else f"{p.wall_b:.2f}",
-            "；".join(p.problems), "；".join(p.notes)]
+            _T('；').join(p.problems), _T('；').join(p.notes)]
 
 
 def write_csv(fix, path):
     import csv
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow([f"A = {fix.a.name}（切面上方）", f"B = {fix.b.name}（切面下方）",
-                    f"切面间隙 {fix.gap:.2f} mm", f"最小壁厚 {fix.min_wall:.1f} mm"])
+        w.writerow([_T('A = {fix_a_name}（切面上方）').format(fix_a_name=fix.a.name), _T('B = {fix_b_name}（切面下方）').format(fix_b_name=fix.b.name),
+                    _T('切面间隙 {fix_gap:.2f} mm').format(fix_gap=fix.gap), _T('最小壁厚 {fix_min_wall:.1f} mm').format(fix_min_wall=fix.min_wall)])
         w.writerow(PLAN_HEADERS)
         for p in fix.plans:
             w.writerow(plan_row(p))

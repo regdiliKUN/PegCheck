@@ -34,8 +34,9 @@ but that cannot be pushed in along any straight direction.
 - **Assembly path replay**: pick a moving part and direction, and it steps along the path to find which part it hits and at which step
 - **3D preview**: coloured by clearance, with the mating part overlaid semi-transparently; rendered off-screen, so it does not go black on PCs with virtual display drivers
 - **Export**: HTML report, CSV table, clearance colour map (OBJ with #MRGB, can be imported into ZBrush as Polypaint)
+- **Interface language** (v1.5): Simplified Chinese / English / Japanese. Follows the system language by default; switch it with "Language" at the top left (applies after a restart and is remembered). HTML / CSV reports and exported file names use the same language
 
-For detailed operation see [使用说明.md](使用说明.md) (Chinese).
+For detailed operation see [使用说明.md](使用说明.md) (the manual is in Chinese; the program itself can be switched to English).
 
 ## Download
 

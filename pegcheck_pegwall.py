@@ -11,6 +11,7 @@
 射线方向按点的法线归到 400 个均布方向里（误差 < 6°），每个方向一次批量求交。
 """
 from __future__ import annotations
+from pegcheck_i18n import _T
 
 import numpy as np
 import trimesh
@@ -147,7 +148,7 @@ def check_pair(pr, s, core):
         zt = Tm @ ax
         rt = np.linalg.norm(Tm - zt[..., None] * ax, axis=2)
         if np.any((rt.min(1) < 0.8 * R) & (zt.max(1) > w0) & (zt.min(1) < w0 + 3.0)):
-            logs.append(f"   {r.kind}{r.index}：{male.name} 贯穿 {host.name}（不是桩），不做穿出/孔壁检查")
+            logs.append(_T('   {r_kind}{r_index}：{male_name} 贯穿 {host_name}（不是桩），不做穿出/孔壁检查').format(r_kind=_T(r.kind), r_index=r.index, male_name=male.name, host_name=host.name))
             continue
 
         peg = _crop_dense(male.mesh, keep)
@@ -164,7 +165,7 @@ def check_pair(pr, s, core):
         area = core._vertex_area(peg)[sel]
         why = _not_prismatic(pts, nrm, c3, ax, float(f["rmax"]))
         if why:
-            logs.append(f"   {r.kind}{r.index}：{male.name} 这一段{why}，不像人工打的桩，不做穿出/孔壁检查")
+            logs.append(_T('   {r_kind}{r_index}：{male_name} 这一段{why}，不像人工打的桩，不做穿出/孔壁检查').format(r_kind=_T(r.kind), r_index=r.index, male_name=male.name, why=why))
             continue
         # 被装配件的三角形：只取这一段附近
         bmin, bmax = pts.min(0) - (COVER + thr + 3), pts.max(0) + (COVER + thr + 3)
@@ -177,7 +178,7 @@ def check_pair(pr, s, core):
         # 朝孔口方向的面（桩头台阶等）沿法线看出去是顺着缝看到孔口外面，不算穿出
         exposed = ~(t_in <= COVER) & (nrm @ ax > -0.3)
         # ---- 穿出
-        name = f"{r.kind}{r.index}"
+        name = f"{_T(r.kind)}{r.index}"
         if exposed.any() and area[exposed].sum() >= s.peg_expose_area:
             ep = pts[exposed]
             dist = core._closest_knn(host.mesh if len(host.mesh.faces) < 3_000_000 else core._light_mesh(host.mesh),
@@ -188,8 +189,7 @@ def check_pair(pr, s, core):
             out = float(np.nanmax(dist[m])) if m.any() else 0.0
             ea = float(area[exposed][m].sum())
             cen = ep[m].mean(0)
-            verdict = (f"{male.name} 的桩从 {host.name} 外表面穿出：露出约 {ea:.1f} mm²，"
-                       f"最远伸出表面约 {out:.2f} mm")
+            verdict = (_T('{male_name} 的桩从 {host_name} 外表面穿出：露出约 {ea:.1f} mm²，最远伸出表面约 {out:.2f} mm').format(male_name=male.name, host_name=host.name, ea=ea, out=out))
             level = "bad"
             # 被装配件在露出处再往外就没有了（袖口、领口这种开口的套筒），而且伸出很长：
             # 是身体从开口穿出来（手从袖口伸出等），不是打歪的桩。弧面上穿出的桩，被装配件在更深处还有材料。
@@ -200,8 +200,7 @@ def check_pair(pr, s, core):
             beyond = np.any((zh.max(1) > ze + 0.5) & (rh.min(1) < R + 4.0))
             if not beyond and out > max(1.5 * float(f["rmax"]), 3.0):
                 level = "info"
-                verdict = (f"{male.name} 从 {host.name} 的开口另一头伸出约 {out:.1f} mm（{host.name} 在那边已经到头），"
-                           f"像是身体穿过去（手从袖口伸出等），不按桩处理，仅供参考")
+                verdict = (_T('{male_name} 从 {host_name} 的开口另一头伸出约 {out:.1f} mm（{host_name} 在那边已经到头），像是身体穿过去（手从袖口伸出等），不按桩处理，仅供参考').format(male_name=male.name, host_name=host.name, out=out))
             new.append(core.Region(kind="桩位穿出", index=0, area=ea, gap_min=-out, verdict=verdict, level=level,
                                    center=tuple(cen / s.unit_scale),
                                    vert_idx=_near_idx(pr.a_mesh, ep[m]),
@@ -246,8 +245,7 @@ def check_pair(pr, s, core):
             k = np.argmin(wall[thin][m])
             worst = hp[m][k]
             level = "bad" if wmin < 0.6 * thr else "warn"
-            verdict = (f"{host.name} 的孔壁过薄：最薄约 {wmin:.2f} mm（要求 ≥ {thr:.1f}），"
-                       f"薄区约 {ta:.1f} mm²")
+            verdict = (_T('{host_name} 的孔壁过薄：最薄约 {wmin:.2f} mm（要求 ≥ {thr:.1f}），薄区约 {ta:.1f} mm²').format(host_name=host.name, wmin=wmin, thr=thr, ta=ta))
             new.append(core.Region(kind="孔壁过薄", index=0, area=ta, gap_min=wmin, verdict=verdict, level=level,
                                    center=tuple(worst / s.unit_scale),
                                    vert_idx=_near_idx(pr.a_mesh, hp[m]),
@@ -255,8 +253,7 @@ def check_pair(pr, s, core):
                                               pts=hp[m], worst=worst, axis=tuple(ax),
                                               view=tuple(-dirs[thin][m][k]))))
         wfin = wall[np.isfinite(wall)]
-        logs.append(f"   {name}：桩表面 {len(pts)} 点，露出 {area[exposed].sum():.2f} mm²，"
-                    f"孔壁最薄 {wfin.min() if len(wfin) else float('nan'):.2f} mm")
+        logs.append(_T('   {name}：桩表面 {0} 点，露出 {1:.2f} mm²，孔壁最薄 {2:.2f} mm').format(len(pts), area[exposed].sum(), wfin.min() if len(wfin) else float('nan'), name=name))
     # 同一根桩被识别成两个桩位时（桩颈 / 桩头），结果会重复：同类、位置相近的只留一个
     uniq = []
     for x in new:
@@ -281,7 +278,7 @@ def _not_prismatic(pts, nrm, c3, ax, rmax):
     rad = np.linalg.norm(P - np.outer(z, ax), axis=1)
     side = np.abs(nrm @ ax) < 0.35
     if side.sum() < 30:
-        return "几乎没有侧壁"
+        return _T('几乎没有侧壁')
     zs, rs = z[side], rad[side]
     if np.ptp(zs) < 1.0:
         return ""
@@ -296,7 +293,7 @@ def _not_prismatic(pts, nrm, c3, ax, rmax):
         return ""
     tol = max(0.18 * rmax, 0.35)
     if np.ptp(med) > tol or np.ptp(p90) > tol:
-        return f"沿轴向粗细变化 {max(np.ptp(med), np.ptp(p90)):.1f} mm"
+        return _T('沿轴向粗细变化 {0:.1f} mm').format(max(np.ptp(med), np.ptp(p90)))
     return ""
 
 

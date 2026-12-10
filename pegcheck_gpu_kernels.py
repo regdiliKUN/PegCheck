@@ -9,6 +9,7 @@
 判定规则和 CPU 版一致：只算迎面三角形（法线·方向 < -0.02；exits 时为背面 > 0.02），
 交点距离 > after（默认 1e-6）取最近，碰不到为 inf。
 """
+from pegcheck_i18n import _T
 import numpy as np
 
 LEAF = 4
@@ -241,5 +242,5 @@ def selftest(gl):
         bad = (np.isfinite(got) != fin).sum()
         err = np.abs(got[fin & np.isfinite(got)] - ref[fin & np.isfinite(got)]).max(initial=0)
         if bad > 2 or err > 1e-3:
-            raise RuntimeError(f"GPU 自检结果和 CPU 不一致（{bad} 个命中不同，最大误差 {err:.2g}mm）")
+            raise RuntimeError(_T('GPU 自检结果和 CPU 不一致（{bad} 个命中不同，最大误差 {err:.2g}mm）').format(bad=bad, err=err))
     gl.mesh_cache.items.pop(-1, None)
