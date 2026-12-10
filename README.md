@@ -1,3 +1,5 @@
+**简体中文** | [English](README.en.md) | [日本語](README.ja.md)
+
 # PegCheck 手办桩位公差检测
 
 给分件打印的手办做装配前检查的 Windows 桌面软件：把 ZBrush 导出的零件（保持组装好的位置）拖进来，
